@@ -16,6 +16,7 @@ The owner has only a phone with Termux, no PC, and **no root**. The owner can ru
 - If expected output is **<= 80 lines**: print directly to terminal (capped) and say `Paste back: <what>`.
 - If expected output is **> 80 lines** (repo audits, build logs, multi-run thermal CSVs, probe dumps, source inspections): write to `reports/<name>.txt` AND copy to `$HOME/storage/downloads/<name>.txt` with a trailing `<<<END_OF_FILE: <name>.txt | sha256=...>>>` sentinel, print only a <= 20-line summary in terminal, and say `Attach: /sdcard/Download/<name>.txt`.
 - **Full-capture `.txt` guarantee:** Whenever routing to a `.txt` file, capture the **entire** command execution (stdout + stderr, including setup, build/shell errors, unbuffered program output, and final exit code) inside the `.txt` file so even the smallest Termux error is recorded and the owner never has to paste terminal output alongside attaching the `.txt`.
+- **Android MediaStore refresh:** Before writing or copying any file (including `pack-llm.txt` and `reports/*.txt`) into `$HOME/storage/downloads/` (`/sdcard/Download/`), always `rm -f` the destination first so Android's file picker refreshes file size and timestamp instead of showing stale cached metadata.
 
 ## Single Memory (`STATE.md`)
 - Workspace: `~/local-llm-stack` (`reports/`, `benchmarks/`, `reference/aegires-api/`, `repos/` for shallow clones; implementation layout TBD after Phase 2 research).
