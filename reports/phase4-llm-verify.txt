@@ -1,0 +1,141 @@
+=== PHASE 4 STANDALONE LLM VERIFICATION ===
+TIMESTAMP: 2026-12-07 22:06:24 IST
+--- 1. INSTALL VERIFY-ONLY (rc=0) ---
+OK   runtime (b13043) (sha256 verified: /data/data/com.termux/files/home/local-llm-stack/llm/.runtime/llama-b13043-bin-android-arm64-snapdragon.tar.gz)
+OK   model (qwen3.5-4b) (sha256 verified: /data/data/com.termux/files/home/local-llm-stack/llm/.models/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf)
+OK   runtime binary: /data/data/com.termux/files/home/local-llm-stack/llm/.runtime/llama-b13043/bin/llama-server
+OK   HTP v75 library: /data/data/com.termux/files/home/local-llm-stack/llm/.runtime/llama-b13043/lib/libggml-htp-v75.so
+OK   model ready: /data/data/com.termux/files/home/local-llm-stack/llm/.models/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf
+--- 2. DECOUPLING CHECK (code only: manifest.json, install.py, llmctl.py) (rc=1) ---
+OK: zero Discord references in llm/ code
+--- 3. LOOPBACK GUARD (expect rc=2) (rc=2) ---
+ERROR: refusing non-loopback host 0.0.0.0 (set allow_non_loopback=true to override)
+--- 4a. STOP (clean slate) (rc=0) ---
+OK: llama-server is not running
+--- 4b. START (rc=0) ---
+OK: llama-server ready in 5.55s (pid=9143, url=http://127.0.0.1:18080, alias=qwen3.5-4b, power=balanced)
+temps(C): batt=30.7 shellB=31.5 skin=40.5 cpu0=60.1 npu0=55.2
+--- 4c. START IDEMPOTENCY (rc=0) ---
+OK: llama-server already running (pid=9143, url=http://127.0.0.1:18080)
+--- 4d. STATUS (rc=0) ---
+state:   RUNNING
+pid:     9143
+rss:     631664 kB
+url:     http://127.0.0.1:18080
+alias:   qwen3.5-4b
+power:   balanced
+health:  {"status": "ok"}
+temps(C): batt=30.7 shellB=31.5 skin=40.6 cpu0=68.7 npu0=54.0
+--- 4e. HEALTH (rc=0) ---
+{"status": "ok"}
+--- 4f. MODELS (rc=0) ---
+{
+  "models": [
+    {
+      "name": "qwen3.5-4b",
+      "model": "qwen3.5-4b",
+      "modified_at": "",
+      "size": "",
+      "digest": "",
+      "type": "model",
+      "description": "",
+      "tags": [
+        ""
+      ],
+      "capabilities": [
+        "completion"
+      ],
+      "parameters": "",
+      "details": {
+        "parent_model": "",
+        "format": "gguf",
+        "family": "",
+        "families": [
+          ""
+        ],
+        "parameter_size": "",
+        "quantization_level": ""
+      }
+    }
+  ],
+  "object": "list",
+  "data": [
+    {
+      "id": "qwen3.5-4b",
+      "aliases": [
+        "qwen3.5-4b"
+      ],
+      "tags": [],
+      "object": "model",
+      "architecture": {
+        "input_modalities": [
+          "text"
+        ],
+        "output_modalities": [
+          "text"
+        ]
+      },
+      "created": 1796661393,
+      "owned_by": "llamacpp",
+      "meta": {
+        "vocab_type": 2,
+        "n_vocab": 248320,
+        "n_ctx": 4096,
+        "n_ctx_train": 262144,
+        "n_embd": 2560,
+        "n_params": 4205751296,
+        "size": 2696546304,
+        "ftype": "Q4_K - Medium"
+      }
+    }
+  ]
+}
+--- 5. LIVE SERVER LOG AUDIT (HTP0 / OFFLOAD / LISTEN) ---
+0.05.413.796 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 4096, kv_unified = 'false'
+0.05.417.661 I srv  server_run_i: model loaded
+0.05.417.869 I srv  server_on_li: listening on http://127.0.0.1:18080
+--- 6a. GENERIC OPENAI NON-STREAMING (no chat_template_kwargs) ---
+wall=3.05s pp=61.2 tg=12.8 leak=False
+reply: Hexagon DSPs are highly specialized, reconfigurable processors designed specifically for **real-time digital signal processing** tasks in mobile devices, automotive systems, and IoT equipment.
+--- 6b. GENERIC OPENAI SSE STREAMING (no chat_template_kwargs) ---
+wall=1.71s ttft=400.0ms done=True leak=False
+reply: Three common Linux filesystems are ext4, XFS, and Btrfs.
+--- 7a. LLMCTL CHAT (rc=0) ---
+[wall=1.05s pp=74.9t/s tg=15.9t/s reasoning_leak=False]
+Faster speeds, lower power, more efficiency.
+--- 7b. RESTART (rc=0) ---
+OK: stopped llama-server (pid=9143)
+OK: llama-server ready in 6.56s (pid=9863, url=http://127.0.0.1:18080, alias=qwen3.5-4b, power=balanced)
+temps(C): batt=30.8 shellB=33.3 skin=42.6 cpu0=52.2 npu0=51.7
+--- 8. LOADED IDLE CHECK (60s) ---
+IDLE t=15s | batt=31.0 shellB=34.3 skin=40.7 cpu0=43.6 npu0=43.4
+IDLE t=30s | batt=31.0 shellB=34.0 skin=38.2 cpu0=39.6 npu0=39.4
+IDLE t=45s | batt=31.1 shellB=33.2 skin=36.9 cpu0=38.1 npu0=38.2
+IDLE t=60s | batt=31.1 shellB=32.7 skin=35.9 cpu0=36.9 npu0=37.4
+IDLE SUMMARY (60s): cpu=0.00% | batt 30.8->31.1 skin 42.6->35.9 npu0 50.9->37.1
+--- 9. SUSTAINED SIGN-OFF (15 turns / 5m, 20s cadence, rolling 10-msg ctx) ---
+T01 p= 46 g=36 ttft=  585ms pp= 78.7 tg=13.1 wall=3.27s | batt=31.1 shellB=32.6 skin=36.3 cpu0=54.6 npu0=59.2 | I don't know which daemon you are referring to. Please provide the name of the service or 
+T02 p= 65 g=74 ttft=  566ms pp=114.8 tg=12.5 wall=6.41s | batt=31.3 shellB=32.8 skin=39.0 cpu0=56.1 npu0=65.9 | 4-bit (4B) decoding requires massive parallelism to keep hundreds of thousands of weights 
+T03 p=101 g=38 ttft=  592ms pp=170.6 tg=12.5 wall=3.57s | batt=31.4 shellB=34.0 skin=38.7 cpu0=51.8 npu0=60.7 | Vulkan offers superior flexibility and cross-device compatibility for complex inference wo
+T04 p= 61 g=14 ttft=  568ms pp=107.4 tg=12.0 wall=1.66s | batt=31.5 shellB=33.4 skin=37.9 cpu0=47.1 npu0=55.6 | It interrupts your workflow and installs software you didn't ask for.
+T05 p= 37 g=27 ttft=  595ms pp= 62.2 tg=12.5 wall=2.69s | batt=31.6 shellB=33.0 skin=37.0 cpu0=46.7 npu0=56.4 | The KV cache stores key-value pairs for previous tokens to enable fast attention computati
+T06 p= 57 g=65 ttft=  605ms pp= 94.2 tg=13.3 wall=5.45s | batt=31.6 shellB=33.1 skin=40.3 cpu0=55.8 npu0=65.9 | Q4_K_M quantizes the model with a small codebook, allowing it to use 32-bit precision for 
+T07 p=355 g=31 ttft=  625ms pp=567.6 tg=13.2 wall=2.96s | batt=31.7 shellB=34.0 skin=39.9 cpu0=53.4 npu0=62.7 | The Discord gateway heartbeat is a periodic ping message sent by clients to keep their con
+T08 p=318 g=39 ttft=  632ms pp=503.3 tg=12.5 wall=3.75s | batt=31.8 shellB=33.9 skin=39.3 cpu0=50.6 npu0=60.7 | Binding to 127.0.0.1 restricts the service to localhost, ensuring that only the machine ru
+T09 p=315 g=37 ttft=  649ms pp=485.2 tg=13.3 wall=3.42s | batt=31.8 shellB=32.3 skin=41.3 cpu0=61.6 npu0=67.4 | Thermal throttling is a safety mechanism where a CPU or GPU automatically reduces its cloc
+T10 p=348 g=36 ttft=  648ms pp=537.3 tg=12.2 wall=3.57s | batt=32.0 shellB=33.6 skin=42.3 cpu0=53.4 npu0=62.7 | Decoupling the LLM daemon from chat bots allows the language model to be upgraded or scale
+T11 p=361 g=31 ttft=  661ms pp=546.3 tg=12.6 wall=3.12s | batt=32.1 shellB=33.7 skin=42.2 cpu0=54.6 npu0=63.9 | Rolling context ensures memory efficiency by discarding irrelevant older messages, whereas
+T12 p=325 g=28 ttft=  642ms pp=506.3 tg=12.1 wall=2.95s | batt=32.3 shellB=33.9 skin=44.1 cpu0=54.6 npu0=63.9 | The client will likely experience repeated rate-limiting errors, causing service degradati
+T13 p=319 g=31 ttft=  636ms pp=501.2 tg=12.5 wall=3.09s | batt=32.5 shellB=34.7 skin=44.4 cpu0=58.1 npu0=66.7 | Use `termux-limit-memory` to cap memory usage and avoid running unnecessary background ser
+T14 p=301 g=36 ttft=  632ms pp=476.0 tg=12.3 wall=3.52s | batt=32.7 shellB=34.9 skin=44.0 cpu0=58.9 npu0=66.3 | Verifying the SHA256 hash ensures the binary hasn't been tampered with or corrupted during
+T15 p=301 g= 8 ttft=  641ms pp=469.6 tg=12.1 wall=1.29s | batt=32.8 shellB=35.7 skin=41.8 cpu0=51.8 npu0=60.3 | Your queries are precise and clear.
+SUSTAINED SUMMARY (15t/5m): cpu=1.49% | ttft_avg=619ms tg_avg=12.58 (first5=12.53 last5=12.33) | batt_pk=32.8 skin_pk=44.4 npu0_pk=67.4 | think_leaks=0 empty=0
+COOLDOWN (30s loaded): batt=33.0 shellB=34.6 skin=41.2 cpu0=46.7 npu0=44.9
+--- 10a. STOP (rc=0) ---
+OK: stopped llama-server (pid=9863)
+--- 10b. STATUS AFTER STOP (expect rc=1) (rc=1) ---
+state:   STOPPED
+url:     http://127.0.0.1:18080
+temps(C): batt=33.0 shellB=34.6 skin=41.2 cpu0=50.6 npu0=46.1
+FINAL_EXIT_CODE: 0
+<<<END_OF_FILE: phase4-llm-verify.txt | sha256=0435be037ad4>>>

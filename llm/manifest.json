@@ -1,0 +1,31 @@
+{
+  "runtime": {
+    "tag": "b13043",
+    "archive": "llama-b13043-bin-android-arm64-snapdragon.tar.gz",
+    "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13043/llama-b13043-bin-android-arm64-snapdragon.tar.gz",
+    "sha256": "54d63017a1104eadb15ca36256e61882d494f5e6400adca8d737346baef69c50",
+    "subdir": "llama-b13043"
+  },
+  "model": {
+    "alias": "qwen3.5-4b",
+    "filename": "Qwen3.5-4B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf",
+    "url": "https://huggingface.co/HauhauCS/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive/resolve/main/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf",
+    "sha256": "79e28ecacf84e75b6056cf4059636d435aa9eb67795780f7b7dbc7d32a962741"
+  },
+  "defaults": {
+    "host": "127.0.0.1",
+    "port": 18080,
+    "power_mode": "balanced",
+    "threads": 4,
+    "ctx": 4096,
+    "parallel": 1,
+    "temp": 0.7,
+    "top_p": 0.8,
+    "top_k": 20,
+    "reasoning": "off",
+    "reasoning_budget": 0,
+    "start_timeout": 45,
+    "wakelock": false,
+    "allow_non_loopback": false
+  }
+}

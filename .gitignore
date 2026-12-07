@@ -19,3 +19,9 @@ benchmarks/bin/
 benchmarks/llama-*/
 benchmarks/cl-cache/
 reports/*.log
+llm/.runtime/
+llm/.models/
+llm/.run/
+llm/local.json
+__pycache__/
+*.pyc
