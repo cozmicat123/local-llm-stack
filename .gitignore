@@ -13,3 +13,5 @@ models/
 repos/
 reports/raw/
 benchmarks/bin/
+
+.cache/
