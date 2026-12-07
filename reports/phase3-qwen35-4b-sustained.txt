@@ -1,0 +1,59 @@
+=== PHASE 3 SUSTAINED GATE: Qwen3.5-4B Q4_K_M (HTP0 balanced, c=4096) ===
+STARTUP: ready in 5.58s | T0: batt=33.6 shellB=32.7 skin=38.6 cpu0=45.9 npu0=46.5
+IDLE t= 15s | batt=33.3 shellB=32.6 skin=38.6 cpu0=41.2 npu0=41.8
+IDLE t= 30s | batt=33.2 shellB=33.4 skin=38.2 cpu0=40.4 npu0=41.4
+IDLE t= 45s | batt=32.8 shellB=33.1 skin=37.0 cpu0=38.5 npu0=39.4
+IDLE t= 60s | batt=32.7 shellB=32.7 skin=36.1 cpu0=37.3 npu0=37.8
+IDLE t= 75s | batt=32.6 shellB=32.4 skin=35.5 cpu0=36.9 npu0=37.4
+IDLE t= 90s | batt=32.4 shellB=31.9 skin=35.3 cpu0=36.9 npu0=37.4
+IDLE t=105s | batt=32.4 shellB=31.9 skin=35.1 cpu0=36.5 npu0=37.1
+IDLE t=120s | batt=32.3 shellB=31.9 skin=34.8 cpu0=36.1 npu0=37.1
+IDLE (2m): cpu=0.00% | batt 33.6->32.3 skin 38.6->34.8 npu0 46.1->37.1
+T01 p= 59 g=20 ttft=  585ms pp= 100.9 tg=12.7 wall=2.10s | batt=32.3 shellB=31.9 skin=34.9 cpu0=43.6 npu0=53.2 | Hey! Just testing out my new bot integration here. Works pretty well, no crashes yet.
+T02 p= 60 g=33 ttft=  552ms pp= 108.8 tg=12.7 wall=3.09s | batt=32.3 shellB=32.0 skin=35.3 cpu0=45.5 npu0=56.8 | It's almost always memory bandwidth, not TOPS. Phones struggle to feed data to the chip fast enough, which caps performance long before compute limits are hit.
+T03 p= 61 g=18 ttft=  554ms pp= 110.0 tg=12.7 wall=1.91s | batt=32.3 shellB=32.3 skin=35.4 cpu0=43.2 npu0=53.6 | Waiting for Windows Update is basically just a slow, forced reboot with extra fan noise.
+T04 p= 57 g=25 ttft=  549ms pp= 103.8 tg=12.7 wall=2.46s | batt=32.2 shellB=32.0 skin=35.3 cpu0=44.4 npu0=54.8 | Because Q4_K_M packs more precision per bit, letting you squeeze more data into the same limited phone memory bandwidth.
+T05 p= 57 g=37 ttft=  601ms pp=  94.9 tg=12.7 wall=3.46s | batt=32.2 shellB=32.1 skin=35.6 cpu0=46.3 npu0=57.2 | UDP drops packets but they arrive instantly, which feels smoother in a fast-paced game. TCP waits for perfect order and retransmits, causing fatal lag spikes that ruin the action.
+T06 p= 62 g=25 ttft=  551ms pp= 112.5 tg=12.6 wall=2.47s | batt=32.2 shellB=32.3 skin=35.6 cpu0=44.7 npu0=55.2 | Electron apps are basically just Chrome tabs wrapped in a window, draining your battery while you stare at a spinning wheel.
+T07 p=310 g=32 ttft=  634ms pp= 489.1 tg=12.6 wall=3.16s | batt=32.2 shellB=32.1 skin=35.9 cpu0=46.7 npu0=56.8 | It often slows down boot times and makes the device feel sluggish. The OS spends too much time managing virtual memory instead of letting the CPU do its job.
+T08 p=307 g=48 ttft=  586ms pp= 524.0 tg=12.6 wall=4.38s | batt=32.1 shellB=32.5 skin=36.3 cpu0=48.3 npu0=59.2 | I've seized every single USB-C cable in the dorm to enforce a strict, one-cable-per-room tyranny. Now, if you don't surrender your charger, I'll leave you with a dead phone and a very angry roommate.
+T09 p=344 g=53 ttft=  646ms pp= 532.8 tg=12.4 wall=4.90s | batt=32.1 shellB=32.7 skin=38.9 cpu0=53.4 npu0=63.5 | Flash Attention saves VRAM by processing data in smaller blocks that fit in memory, avoiding the need to load the whole matrix at once. It doesn't reduce the actual math you do (FLOPs), but it makes fitting large models into your GPU possible.
+T10 p=375 g=31 ttft=  619ms pp= 606.2 tg=12.7 wall=3.04s | batt=31.9 shellB=33.4 skin=38.3 cpu0=55.4 npu0=62.7 | Just because it runs faster doesn't mean it understands better; a 4B model will likely still outperform a 1B on complex tasks.
+T11 p=368 g=53 ttft=  666ms pp= 552.1 tg=12.1 wall=5.05s | batt=31.8 shellB=33.1 skin=38.6 cpu0=51.8 npu0=61.9 | When you turn the key, its unique cut aligns perfectly with the grooves of the pins, pushing them to their shear line. At this exact moment, the pins split evenly, allowing the plug to rotate freely while the pins remain locked in the cylinder.
+T12 p=400 g=50 ttft=  674ms pp= 593.9 tg=12.4 wall=4.71s | batt=31.8 shellB=33.4 skin=38.2 cpu0=49.9 npu0=59.6 | A process is an independent unit of execution with its own memory space, while a thread is a lightweight sub-component within a process that shares that memory. Threads allow a single process to perform multiple tasks concurrently without the overhead of managing separate memory regions.
+T13 p=421 g=37 ttft=  703ms pp= 599.1 tg=12.6 wall=3.65s | batt=31.7 shellB=33.3 skin=37.7 cpu0=48.7 npu0=58.8 | Modern games have evolved from fun to a 150GB data dump, leaving us to wonder if we're actually playing or just downloading a new form of digital hoarding.
+T14 p=402 g=46 ttft=  680ms pp= 590.8 tg=12.4 wall=4.38s | batt=31.7 shellB=33.2 skin=37.5 cpu0=49.1 npu0=58.4 | DRM often forces paying users to pay extra for convenience features like cloud saves or online multiplayer that pirates don't need. Meanwhile, the anti-piracy mechanisms themselves frequently degrade the user experience for everyone, including legitimate buyers.
+T15 p=394 g=49 ttft=  672ms pp= 586.0 tg=13.1 wall=4.41s | batt=31.7 shellB=33.0 skin=39.4 cpu0=56.9 npu0=65.1 | Aggressive quantization like Q2_K often introduces significant noise and hallucinations, making the model unreliable for precision tasks. It's basically trading accuracy for raw speed, which is a bad deal if you need the model to actually make sense.
+T16 p=400 g=23 ttft=  686ms pp= 583.2 tg=12.5 wall=2.51s | batt=31.7 shellB=33.7 skin=38.3 cpu0=49.1 npu0=58.8 | Yo, what's good? Just dropped in to say hi and check out that local bot you're testing.
+T17 p=379 g=66 ttft=  636ms pp= 595.8 tg=12.5 wall=5.96s | batt=31.6 shellB=31.8 skin=42.8 cpu0=58.5 npu0=67.1 | Memory bandwidth is almost always the bottleneck for 4-bit LLMs on phones because the high precision needed to fetch weights from VRAM overwhelms the chip's throughput. Even if the phone's TOPS rating is massive, the speed at which data can be pulled out of memory limits how fast the model can actually run.
+T18 p=394 g=38 ttft=  685ms pp= 574.8 tg=12.7 wall=3.69s | batt=31.6 shellB=35.0 skin=40.5 cpu0=55.8 npu0=63.1 | Waiting for Windows Update is like waiting for your ex to finally text back, only the countdown timer is set to 48 hours and the notification sound is just a sad chime.
+T19 p=402 g=63 ttft=  629ms pp= 638.7 tg=12.4 wall=5.68s | batt=31.5 shellB=34.0 skin=40.0 cpu0=53.0 npu0=63.1 | Because Q4_K_M packs more bits per parameter, drastically reducing the amount of data the memory bus has to move per token. It's the same logic as your Windows joke: you're sacrificing some precision to fit way more stuff in the same amount of space, which lets the bandwidth do its job faster.
+T20 p=421 g=47 ttft=  708ms pp= 594.6 tg=12.5 wall=4.47s | batt=31.5 shellB=34.3 skin=39.8 cpu0=52.6 npu0=62.3 | UDP skips the heavy retransmission logic that TCP requires, so your aim registers instantly without lag spikes. It's just raw speed; if a packet gets lost, the game happens anyway rather than waiting for it to be fixed.
+T21 p=410 g=31 ttft=  683ms pp= 600.6 tg=15.9 wall=2.68s | batt=31.6 shellB=32.6 skin=43.4 cpu0=78.2 npu0=74.9 | Electron apps are basically running three separate operating systems in your laptop, just so you can install a web browser while you're already trying to type.
+T22 p=417 g=67 ttft=  677ms pp= 616.3 tg=12.3 wall=6.14s | batt=31.7 shellB=35.4 skin=42.5 cpu0=56.9 npu0=66.3 | Disabling swap or tuning zram on Android is often a last-ditch effort to squeeze out a few more FPS when the phone runs out of RAM. It forces the system to use faster, non-volatile storage instead of relying on slower swap partitions, which can reduce lag but risks crashing the app if memory is truly full.
+T23 p=416 g=44 ttft=  629ms pp= 661.8 tg=12.4 wall=4.18s | batt=31.7 shellB=35.1 skin=41.4 cpu0=54.6 npu0=64.3 | I've already rigged the campus wiring so your phone only charges when I'm plugged in. Consider yourself the villain for forgetting to bring your own cable, because now I'm the only one who can power your life.
+T24 p=429 g=50 ttft=  674ms pp= 636.9 tg=12.5 wall=4.67s | batt=31.8 shellB=34.3 skin=41.6 cpu0=56.1 npu0=65.1 | Flash Attention primarily saves VRAM by tiling data so you don't need to keep the entire attention map in memory. It doesn't reduce the raw mathematical operations (FLOPs), but it makes those operations feasible on hardware with limited RAM.
+T25 p=419 g=32 ttft=  638ms pp= 656.7 tg=12.5 wall=3.20s | batt=31.8 shellB=35.1 skin=40.4 cpu0=50.6 npu0=60.7 | A 1B model is just a glorified calculator; it might run faster, but it will hallucinate your entire childhood to solve a math problem.
+T26 p=403 g=54 ttft=  730ms pp= 552.1 tg=12.3 wall=5.16s | batt=31.8 shellB=34.0 skin=41.3 cpu0=56.5 npu0=63.9 | The shear line is the precise gap between the lock's pins and the barrel where two pins of equal height meet. When the correct key is inserted, it lifts the top pin so it no longer blocks the shear line, allowing the bottom pin to rotate the plug.
+T27 p=430 g=44 ttft=  727ms pp= 591.8 tg=12.4 wall=4.29s | batt=31.9 shellB=35.0 skin=41.8 cpu0=55.0 npu0=64.3 | Processes are isolated units of code with their own memory space, while threads are lightweight execution units that share a process's memory. Threads allow parallel execution within a single program, whereas processes require context switching to run simultaneously.
+T28 p=410 g=33 ttft=  694ms pp= 590.4 tg=12.4 wall=3.36s | batt=32.0 shellB=35.0 skin=39.9 cpu0=49.9 npu0=59.2 | Modern games are just glorified hard drives with a "play now" button, and the developers are just selling you the storage space before they let you play.
+T29 p=391 g=45 ttft=  670ms pp= 583.3 tg=12.7 wall=4.23s | batt=32.0 shellB=34.5 skin=39.8 cpu0=51.4 npu0=60.7 | DRM forces paying users to deal with broken installations, constant online checks, and losing access if servers shut down. Meanwhile, pirates can simply buy a legal copy to bypass restrictions, turning a restriction into a purchase opportunity.
+T30 p=385 g=39 ttft=  683ms pp= 564.0 tg=13.1 wall=3.68s | batt=32.0 shellB=34.1 skin=39.8 cpu0=55.4 npu0=61.9 | It strips out too much precision, turning nuanced concepts into binary noise that the model just can't understand. The result is often a hallucination factory where the AI confidently guesses the wrong answer.
+COOLDOWN t=15s | batt=32.0 shellB=34.2 skin=39.3 cpu0=42.8 npu0=42.6
+COOLDOWN t=30s | batt=32.0 shellB=33.9 skin=38.3 cpu0=42.0 npu0=40.6
+COOLDOWN t=45s | batt=32.0 shellB=33.4 skin=37.7 cpu0=40.4 npu0=39.8
+COOLDOWN t=60s | batt=32.0 shellB=32.9 skin=38.0 cpu0=41.6 npu0=41.0
+=== SUSTAINED SUMMARY (30 turns / 10m, rolling 10-msg ctx) ===
+PROMPT_TOK: min=57 max=430 | TTFT avg=647ms (max 730ms)
+SPEED     : pp avg=492 t/s | tg avg=12.66 t/s (first5=12.66, last5=12.56)
+CPU_AVG   : 1.62% (of 1 core) | think_leaks=0 refusals=0 empty=0
+THERMALS  : batt 32.3->32.0 (pk 32.3) | shellB 31.9->34.1 (pk 35.4)
+            skin 34.8->39.8 (pk 43.4) | npu0 pk=74.9 end=61.5
+COOLDOWN  : cpu=0.00% | 15s npu0=42.6 skin=39.3 -> 60s npu0=41.0 skin=38.0
+=== SAMPLE REPLIES (turns 1, 4, 8, 11, 14, 29) ===
+  T01: Hey! Just testing out my new bot integration here. Works pretty well, no crashes yet.
+  T04: Because Q4_K_M packs more precision per bit, letting you squeeze more data into the same limited phone memory bandwidth.
+  T08: I've seized every single USB-C cable in the dorm to enforce a strict, one-cable-per-room tyranny. Now, if you don't surrender your charger, 
+  T11: When you turn the key, its unique cut aligns perfectly with the grooves of the pins, pushing them to their shear line. At this exact moment,
+  T14: DRM often forces paying users to pay extra for convenience features like cloud saves or online multiplayer that pirates don't need. Meanwhil
+  T29: DRM forces paying users to deal with broken installations, constant online checks, and losing access if servers shut down. Meanwhile, pirate

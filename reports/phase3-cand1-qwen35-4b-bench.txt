@@ -1,0 +1,65 @@
+=== 1. OFFLOAD & COHERENCE PROBE (HTP0 balanced) ===
+0.00.029.946 I llama_completion: llama backend init
+0.00.029.958 I llama_completion: load the model and apply lora adapter, if any
+0.00.414.211 W common_get_device_memory_data_impl: device HTP0 did not report memory; --fit will not use it
+0.00.480.576 W common_fit_params: failed to fit params to free device memory: n_gpu_layers already set by user to 99, abort
+0.07.483.145 I cmn          init: llama threadpool init, n_threads = 4
+0.07.797.396 I 
+0.07.797.877 I system_info: n_threads = 4 (n_threads_batch = 4) / 8 | CPU : NEON = 1 | ARM_FMA = 1 | FP16_VA = 1 | MATMUL_INT8 = 1 | DOTPROD = 1 | REPACK = 1 | 
+0.07.797.885 I 
+0.07.800.575 I sampler seed: 4294967295
+0.07.800.604 I sampler params: 
+	repeat_last_n = 64, repeat_penalty = 1.000, frequency_penalty = 0.000, presence_penalty = 0.000
+	dry_multiplier = 0.000, dry_base = 1.750, dry_allowed_length = 2, dry_penalty_last_n = 64
+	top_k = 40, top_p = 0.950, min_p = 0.050, xtc_probability = 0.000, xtc_threshold = 0.100, typical_p = 1.000, top_n_sigma = -1.000, temp = 0.000
+	mirostat = 0, mirostat_lr = 0.100, mirostat_ent = 5.000, adaptive_target = -1.000, adaptive_decay = 0.900
+0.07.800.615 I sampler chain: logits -> ?penalties -> ?dry -> ?top-n-sigma -> top-k -> ?typical -> top-p -> min-p -> ?xtc -> temp-ext -> greedy 
+0.07.800.616 I generate: n_ctx = 2048, n_batch = 2048, n_predict = 64, n_keep = 0
+0.07.800.617 I 
+NPUs are designed with specialized hardware architectures that prioritize high-speed matrix multiplication, allowing them to process large neural network weights with significantly less energy per operation compared to the general-purpose logic of a CPU. By dedicating specific circuits to the mathematical operations required for inference, NPUs avoid the overhead of context switching and complex branching logic
+
+0.19.355.988 I common_perf_print:    sampling time =      70.16 ms
+0.19.356.007 I common_perf_print:    samplers time =      40.47 ms /    96 tokens
+0.19.356.010 I common_perf_print:        load time =    7243.86 ms
+0.19.356.015 I common_perf_print: prompt eval time =     283.82 ms /    32 tokens (    8.87 ms per token,   112.75 tokens per second)
+0.19.356.032 I common_perf_print:        eval time =   11193.17 ms /    63 runs   (  177.67 ms per token,     5.63 tokens per second)
+0.19.356.035 I common_perf_print:       total time =   11558.62 ms /    95 tokens
+0.19.356.082 I common_perf_print: unaccounted time =      11.47 ms /   0.1 %      (total - sampling - prompt eval - eval) / (total)
+0.19.356.093 I common_perf_print:    graphs reused =         62
+0.19.356.095 I common_perf_print:   graph reallocs =          0    /     0        (same size) / (changed size)
+
+COMP_RC=0
+=== 2. BENCH: HTP0 balanced ===
+T_BEFORE: batt=34.3 shellB=35.1 skin=46.3 cpu0=66.8 npu0=65.5 
+ggml_opencl: selected platform: 'QUALCOMM Snapdragon(TM)'
+
+ggml_opencl: device: 'QUALCOMM Adreno(TM) 750 (OpenCL 3.0 Adreno(TM) 750)'
+ggml_opencl: default device: 'QUALCOMM Adreno(TM) 750 (OpenCL 3.0 Adreno(TM) 750)'
+ggml-hex: Loading driver libcdsprpc.so
+ggml-hex: Hexagon backend (experimental) : allocating new registry : ndev 1
+ggml-hex: Hexagon Arch version v75, DMA64 disabled
+ggml-hex: device 0: HTP0 (phys=0, virt=0, domain=cdsp:3)
+| model                          |       size |     params | backend    | ngl | threads |  fa | dev          |         lm |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | ------: | --: | ------------ | ---------: | --------------: | -------------------: |
+| qwen35 4B Q4_K - Medium        |   2.51 GiB |     4.21 B | OpenCL,HTP |  99 |       4 |   1 | HTP0         |       none |           pp512 |       1487.71 ± 6.20 |
+| qwen35 4B Q4_K - Medium        |   2.51 GiB |     4.21 B | OpenCL,HTP |  99 |       4 |   1 | HTP0         |       none |           tg128 |         13.32 ± 0.08 |
+
+build: 6606b17dd (13043)
+T_AFTER:  batt=34.4 shellB=38.8 skin=50.4 cpu0=69.1 npu0=68.6 
+=== 3. BENCH: HTP0 low_power_saver ===
+T_BEFORE: batt=34.4 shellB=38.8 skin=50.3 cpu0=67.5 npu0=67.4 
+ggml_opencl: selected platform: 'QUALCOMM Snapdragon(TM)'
+
+ggml_opencl: device: 'QUALCOMM Adreno(TM) 750 (OpenCL 3.0 Adreno(TM) 750)'
+ggml_opencl: default device: 'QUALCOMM Adreno(TM) 750 (OpenCL 3.0 Adreno(TM) 750)'
+ggml-hex: Loading driver libcdsprpc.so
+ggml-hex: Hexagon backend (experimental) : allocating new registry : ndev 1
+ggml-hex: Hexagon Arch version v75, DMA64 disabled
+ggml-hex: device 0: HTP0 (phys=0, virt=0, domain=cdsp:3)
+| model                          |       size |     params | backend    | ngl | threads |  fa | dev          |         lm |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | ------: | --: | ------------ | ---------: | --------------: | -------------------: |
+| qwen35 4B Q4_K - Medium        |   2.51 GiB |     4.21 B | OpenCL,HTP |  99 |       4 |   1 | HTP0         |       none |           pp512 |        557.64 ± 0.15 |
+| qwen35 4B Q4_K - Medium        |   2.51 GiB |     4.21 B | OpenCL,HTP |  99 |       4 |   1 | HTP0         |       none |           tg128 |          6.75 ± 0.04 |
+
+build: 6606b17dd (13043)
+T_AFTER:  batt=35.0 shellB=38.7 skin=44.3 cpu0=51.8 npu0=50.1 

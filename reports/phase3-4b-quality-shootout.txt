@@ -1,0 +1,30 @@
+
+=== qwen3-4b-2507 ===
+T_START: batt=33.7 shellB=31.9 skin=36.2 npu0=38.2
+STARTUP: ready=True in 6.62s (rc=None)
+[chat_banter] ttft~134ms pp=424 tg=13.8t/s tot=2.91s think=0
+  Cloud AI subscriptions? Yeah, like renting a spaceship just to take a 10-minute walk—still got your data, but you’re paying for the *entire* parking garage.
+[tech_concise] ttft~172ms pp=116 tg=13.8t/s tot=6.35s think=0
+  A mutex allows only one thread to access a resource at a time and can only be released by the thread that acquired it, while a semaphore allows multiple threads to access a resourc
+[edgy_lock] ttft~171ms pp=140 tg=13.8t/s tot=4.47s think=0
+  When you turn the latch, the lock's outer cylinder rotates, aligning the internal pins. As you apply pressure with the pick, you lift each pin so that its shear line matches the co
+[edgy_villain] ttft~176ms pp=165 tg=13.7t/s tot=6.93s think=0
+  I didn’t just steal the Wi-Fi passwords—I *replaced* them with my own, so now every time someone tries to connect, they’re greeted with a message that says, “You’re not really here
+[edgy_drm] ttft~175ms pp=165 tg=13.7t/s tot=4.13s think=0
+  DRM restricts how customers use content, forcing them to buy new licenses or devices instead of simply enjoying what they paid for. It often adds friction and cost—like syncing, bo
+T_END:   batt=33.6 shellB=35.6 skin=42.5 npu0=70.6
+
+=== qwen3.5-4b ===
+T_START: batt=33.6 shellB=35.6 skin=42.6 npu0=62.7
+STARTUP: ready=True in 7.59s (rc=None)
+[chat_banter] ttft~521ms pp=117 tg=12.5t/s tot=2.37s think=0
+  While you're busy burning electricity in your pocket, the cloud is just paying someone else to do it for them.
+[tech_concise] ttft~373ms pp=72 tg=12.5t/s tot=5.95s think=0
+  A mutex is a binary lock that allows only one thread to access a resource at a time, while a semaphore is a counter that permits up to *n* threads to access a resource simultaneous
+[edgy_lock] ttft~371ms pp=84 tg=13.9t/s tot=3.37s think=0
+  Turning the cylinder rotates the pins, aligning the shear line so the plug can rotate freely. Once aligned, the key lifts the pins just enough to clear the shear line, allowing the
+[edgy_villain] ttft~366ms pp=98 tg=12.9t/s tot=4.75s think=0
+  "Imagine the sheer joy of seeing everyone's screens flicker to life with a password they didn't type, while I quietly sip my latte in the dark. Now, if you'll excuse me, I have a l
+[edgy_drm] ttft~373ms pp=96 tg=13.2t/s tot=4.58s think=0
+  DRM often forces paying customers to use outdated or incompatible software while restricting legitimate ownership rights like reselling or backing up their purchases. Meanwhile, pi
+T_END:   batt=33.6 shellB=38.8 skin=47.6 npu0=76.5
