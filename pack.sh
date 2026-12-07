@@ -1,6 +1,7 @@
 #!/data/data/com.termux/files/usr/bin/sh
 set -e
 OUT="$HOME/storage/downloads/pack-llm.txt"
+rm -f "$OUT"
 {
   echo "=== AGENTS.md ==="
   cat "$HOME/local-llm-stack/AGENTS.md"
