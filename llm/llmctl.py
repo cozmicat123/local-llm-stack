@@ -200,8 +200,9 @@ def cmd_start(cfg: dict) -> int:
 
     deadline = t0 + float(cfg["start_timeout"])
     while time.monotonic() < deadline:
-        if is_running(cfg["pid_file"]) is None:
-            print(f"ERROR: llama-server exited during startup (pid={proc.pid}). Last log lines:", file=sys.stderr)
+        rc = proc.poll()
+        if rc is not None:
+            print(f"ERROR: llama-server exited during startup (pid={proc.pid}, rc={rc}). Last log lines:", file=sys.stderr)
             print(tail_file(cfg["log_file"], 25), file=sys.stderr)
             cfg["pid_file"].unlink(missing_ok=True)
             return 1
