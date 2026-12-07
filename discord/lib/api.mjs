@@ -1,0 +1,193 @@
+import {
+  USER_AGENT,
+  getSuperPropertiesBase64,
+  getTimezone,
+} from "./super_properties.mjs";
+
+// Mirrors Aegires api/ApiClient.java retry, rate-limit, and safe-write semantics.
+const MAX_RETRY_WAIT_MS = 8000;
+const MAX_GET_ATTEMPTS = 4;
+const MAX_WRITE_CONNECT_ATTEMPTS = 3;
+const PRECONNECT_ERROR_CODES = new Set([
+  "ECONNREFUSED",
+  "ENOTFOUND",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "EAI_AGAIN",
+]);
+
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+function retryBackoffMs(attempt) {
+  const base = Math.min(6000, 500 << Math.min(attempt, 4));
+  return base + Math.floor(Math.random() * 300);
+}
+
+function safeToRetryWrite(err) {
+  const code = err?.cause?.code || err?.code;
+  return Boolean(code && PRECONNECT_ERROR_CODES.has(code));
+}
+
+function parseRetryAfterMs(res, bodyText) {
+  const h = res.headers.get("retry-after");
+  if (h) {
+    const v = Number.parseFloat(h);
+    if (Number.isFinite(v)) return Math.ceil(v * 1000);
+  }
+  if (bodyText) {
+    try {
+      const obj = JSON.parse(bodyText);
+      if (typeof obj.retry_after === "number" && Number.isFinite(obj.retry_after)) {
+        return Math.ceil(obj.retry_after * 1000);
+      }
+    } catch {}
+  }
+  const reset = res.headers.get("x-ratelimit-reset-after");
+  if (reset) {
+    const v = Number.parseFloat(reset);
+    if (Number.isFinite(v)) return Math.ceil(v * 1000);
+  }
+  return 1000;
+}
+
+export class HttpError extends Error {
+  constructor(status, body) {
+    super(`HTTP ${status}: ${body.slice(0, 300)}`);
+    this.name = "HttpError";
+    this.status = status;
+    this.body = body;
+  }
+}
+
+export function splitMessage(text, maxLen = 2000) {
+  const clean = String(text || "").trim();
+  if (!clean) return [];
+  if (clean.length <= maxLen) return [clean];
+  const parts = [];
+  let rem = clean;
+  while (rem.length > maxLen) {
+    let cut = rem.lastIndexOf("\n", maxLen);
+    if (cut < Math.floor(maxLen * 0.5)) cut = rem.lastIndexOf(" ", maxLen);
+    if (cut < Math.floor(maxLen * 0.5)) cut = maxLen;
+    parts.push(rem.slice(0, cut).trimEnd());
+    rem = rem.slice(cut).trimStart();
+  }
+  if (rem) parts.push(rem);
+  return parts;
+}
+
+export class DiscordApiClient {
+  constructor(token, { baseUrl = "https://discord.com/api/v10", timeoutMs = 35000 } = {}) {
+    this.token = token;
+    this.baseUrl = baseUrl.replace(/\/+$/, "");
+    this.timeoutMs = timeoutMs;
+  }
+
+  _headers(hasJsonBody) {
+    const h = {
+      Authorization: this.token,
+      "User-Agent": USER_AGENT,
+      "X-Super-Properties": getSuperPropertiesBase64(),
+      "X-Discord-Locale": "en-US",
+      "X-Discord-Timezone": getTimezone(),
+      "Accept-Language": "en-US,en;q=0.9",
+    };
+    if (hasJsonBody) h["Content-Type"] = "application/json; charset=utf-8";
+    return h;
+  }
+
+  async request(method, path, bodyObj = null) {
+    const upper = method.toUpperCase();
+    const idempotent = upper === "GET" || upper === "HEAD";
+    const maxAttempts = idempotent ? MAX_GET_ATTEMPTS : MAX_WRITE_CONNECT_ATTEMPTS;
+    let rateLimitRetries = 0;
+    let lastNetErr = null;
+
+    const hasBody =
+      bodyObj !== null || upper === "POST" || upper === "PUT" || upper === "PATCH";
+    const serialized =
+      bodyObj !== null ? JSON.stringify(bodyObj) : hasBody ? "{}" : undefined;
+
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      if (attempt > 0) await sleep(retryBackoffMs(attempt));
+      try {
+        const res = await fetch(`${this.baseUrl}${path}`, {
+          method: upper,
+          headers: this._headers(hasBody),
+          body: serialized,
+          signal: AbortSignal.timeout(this.timeoutMs),
+        });
+        const text = await res.text();
+        if (res.ok) {
+          if (!text) return null;
+          try {
+            return JSON.parse(text);
+          } catch {
+            return text;
+          }
+        }
+        if (res.status === 429) {
+          const retryAfter = parseRetryAfterMs(res, text);
+          const maxRl = idempotent ? 2 : 1;
+          if (retryAfter <= MAX_RETRY_WAIT_MS && rateLimitRetries < maxRl) {
+            rateLimitRetries++;
+            await sleep(retryAfter);
+            attempt--;
+            continue;
+          }
+        }
+        if (idempotent && res.status >= 500 && attempt + 1 < maxAttempts) {
+          continue;
+        }
+        throw new HttpError(res.status, text);
+      } catch (err) {
+        if (err instanceof HttpError) throw err;
+        lastNetErr = err;
+        if (!idempotent && !safeToRetryWrite(err)) throw err;
+        if (attempt + 1 >= maxAttempts) throw err;
+      }
+    }
+    throw lastNetErr || new Error("Discord API request failed after retries");
+  }
+
+  fetchCurrentUser() {
+    return this.request("GET", "/users/@me");
+  }
+
+  fetchChannel(channelId) {
+    return this.request("GET", `/channels/${encodeURIComponent(channelId)}`);
+  }
+
+  fetchMessages(channelId, limit = 10) {
+    const n = Math.max(1, Math.min(50, limit));
+    return this.request("GET", `/channels/${encodeURIComponent(channelId)}/messages?limit=${n}`);
+  }
+
+  triggerTyping(channelId) {
+    return this.request("POST", `/channels/${encodeURIComponent(channelId)}/typing`, {});
+  }
+
+  async sendMessage(channelId, content, { replyToMessageId = null, replyToGuildId = null } = {}) {
+    const chunks = splitMessage(content, 2000);
+    const sent = [];
+    for (let i = 0; i < chunks.length; i++) {
+      const payload = { content: chunks[i] };
+      if (i === 0 && replyToMessageId) {
+        payload.message_reference = {
+          message_id: replyToMessageId,
+          channel_id: channelId,
+        };
+        if (replyToGuildId) payload.message_reference.guild_id = replyToGuildId;
+      }
+      const res = await this.request(
+        "POST",
+        `/channels/${encodeURIComponent(channelId)}/messages`,
+        payload
+      );
+      sent.push(res);
+    }
+    return sent;
+  }
+}

@@ -10,6 +10,7 @@ The owner has only a phone with Termux, no PC, and **no root**. The owner can ru
 - Every reply = (1) one line: what we are verifying and why; (2) ONE Termux command block (safe to re-run, always wrapped in a subshell `( ... )` rather than bare `set -e`, cap long terminal output with `| head -n 80` or `| tail -n 40`, or redirect full dumps to `reports/`); (3) exact `Paste back:` or `Attach:` instruction.
 - Never more than one command block per reply. Never present a menu of options: pick the single best next verification step.
 - Never ask the owner to edit files by hand—emit `cat > file <<'EOF' ... EOF` or `sed` commands.
+- **Markdown fence safety (zero nested fences):** NEVER put three consecutive backticks or tildes anywhere inside a command block (including inside README/Markdown heredocs or scripts)—doing so breaks the chat UI code block and truncates the paste. Use 4-space indented code blocks inside generated Markdown files and avoid triple-backtick/tilde literals completely inside commands.
 - If a command fails, give the fix directly with zero lecture.
 
 ## Smart Output Routing (Terminal vs `.txt` File)

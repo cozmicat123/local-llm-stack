@@ -25,3 +25,6 @@ llm/.run/
 llm/local.json
 __pycache__/
 *.pyc
+
+discord/.run/
+discord/.env
