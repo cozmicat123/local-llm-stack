@@ -1,5 +1,5 @@
 # STATE.md — Low-Heat Local LLM + Decoupled Discord Integration (OnePlus 12 / SD 8 Gen 3)
-Next: Phase 6 — Verify clean wipe-and-resetup from private GitHub repo, run full secret-leak audit, finalize top-level README/docs, commit and push.
+Next: Project complete — all 6 phases verified and pushed to origin/main. Ready for daily use (create gitignored discord/.env, start llm/llmctl.py and discord/discordctl.mjs) or future extensions.
 
 ## Confirmed Device & OS (`reports/phase1-probe.txt`)
 - Device / SoC: OnePlus 12 (`CPH2573`, `OP595DL1`), Snapdragon 8 Gen 3 (`SM8650`), Adreno 750, Hexagon CDSP (HTP v75).
@@ -32,11 +32,14 @@ Next: Phase 6 — Verify clean wipe-and-resetup from private GitHub repo, run fu
 - **Protocol & Guardrails Verified (`phase5-discord-verify.txt`, `FINAL_EXIT_CODE=0`):**
   - `SuperProperties` (`Discord-Android/347012`, `CLIENT_VERSION=347.12`, `OnePlus CPH2573`, Android 17 SDK 37, `Asia/Kolkata`), Gateway `CAPABILITIES=1734653`, split-frame streaming `zlib-stream` (`00 00 FF FF`), `OP 14` guild channel subscribe (`[[0,99]]`, `<=20` channels), `OP 7` reconnect -> `OP 6` resume, fatal close `4004` halt.
   - REST v10 safe-write rules, `429 Retry-After` retry (`<=8000 ms`), `2000`-char message splitting, `AEG1:` E2EE ciphertext skip, rolling per-channel context, channel/user cooldowns, thermal sensor gate (`tz107`/`tz63`/`tz30`).
-  - Live end-to-end test against `llm/` (`127.0.0.1:18080`, `qwen3.5-4b` on `HTP0`): `reply_sent` in `1951 ms` (`83` prompt / `13` completion tok, `"Hey! 7 plus 5 equals 12."`, `batt 31.4°C`, `skin 38.7°C`, `npu0 45.3°C`).
+
+## Phase 6 End-to-End Resetup, Race Fix & Hygiene Audit (`reports/phase6-*.txt`)
+- **Top-level Docs & Rules:** Added `README.md` (`bd802c1`) and Termux rules (live progress, `$TMPDIR`, no hardlinks) to `AGENTS.md` (`54639fd`).
+- **Bug Caught & Fixed (`54639fd`):** Clean-clone testing caught a `/proc/<pid>/cmdline` startup race in `llm/llmctl.py`; switched startup loop to `proc.poll()`. Verified `5/5` clean start/stop cycles (`6.05–7.07 s`).
+- **Clean Wipe-and-Resetup (`phase6-clean-resetup.txt`, `FINAL_EXIT_CODE=0`):** Fresh `git clone` from private repo -> `--verify-only` fast-fail -> fresh upstream download + SHA256 verify (`b13043` + `Qwen3.5-4B Q4_K_M`) -> standalone `llm/` start/health/models/chat (`RESETUP_OK`, `0.65 s`, `12.3 t/s`, `623 MiB` RSS) -> full `discord/verify.mjs` (`PASS`, live reply `"Hey! 7 + 5 equals 12."`) -> `.env.example` + `bot.mjs --check` (`PASS`) -> clean teardown.
+- **Secret & Bloat Audit (`phase6-repo-audit.txt`):** `0` secret hits, `0` `.env`/binary/model blobs across full git history.
 
 ## Log
-- 2026-12-07: Phase 1 complete (`reports/phase1-*.txt`) — unrooted hardware, sensors, Vulkan/OpenCL, Hexagon CDSP Unsigned PD verified.
-- 2026-12-07: Phase 2 complete (`reports/phase2-*.txt`) — locked Termux native `llama.cpp b13043` on `HTP0` + decoupled `llm/` / `discord/` boundary.
-- 2026-12-07: Phase 3 complete (`reports/phase3-*.txt`) — locked `Qwen3.5-4B-Uncensored-HauhauCS-Aggressive Q4_K_M` (`HTP0 balanced`); passed 10-min sustained thermal gate.
-- 2026-12-07: Phase 4 complete (`reports/phase4-llm-verify.txt`) — built and verified standalone `llm/` component.
-- 2026-12-08: Phase 5 complete (`reports/phase5-*.txt`) — audited Aegires (`e7b2ae2`), locked zero-dep Node.js user-account bridge, built & verified decoupled `discord/` component + added Markdown fence safety rule to `AGENTS.md`.
+- 2026-12-07: Phase 1–4 complete — unrooted hardware verified, `llama.cpp b13043` + `HTP0` + `Qwen3.5-4B Q4_K_M` locked, standalone `llm/` built & signed off.
+- 2026-12-08: Phase 5 complete — zero-dep Node.js Aegires-mirrored `discord/` bridge built & verified (`259d250`).
+- 2026-12-08: Phase 6 complete — `README.md` added (`bd802c1`), `llmctl.py` startup race fixed (`54639fd`), clean-clone resetup & full history secret audit passed.

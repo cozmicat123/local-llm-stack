@@ -1,0 +1,83 @@
+=== TIMESTAMP ===
+2026-12-08T01:47:41+05:30
+
+=== 1. START STANDALONE llm/ DAEMON ===
+OK: llama-server ready in 7.08s (pid=11521, url=http://127.0.0.1:18080, alias=qwen3.5-4b, power=balanced)
+temps(C): batt=31.4 shellB=30.1 skin=37.9 cpu0=48.3 npu0=46.1
+
+=== 2. DISCORDCTL GUARD & CHECK (NO REAL TOKEN) ===
+{
+  "running": false,
+  "pid": null,
+  "token": "<unset>",
+  "channels": [],
+  "trigger_mode": "mention_or_reply",
+  "dry_run": false,
+  "llm_base_url": "http://127.0.0.1:18080",
+  "llm_healthy": true,
+  "thermal": {
+    "ok": true,
+    "temps": {
+      "batt": 31.4,
+      "skin": 37.903,
+      "npu0": 44.9
+    },
+    "reason": null
+  }
+}
+ERROR: DISCORD_TOKEN missing in discord/.env
+OK: start refused missing token (expected)
+[2026-12-07T20:17:49.720Z] [INFO] check {"token_set":false,"token_masked":"<unset>","token_user_id":null,"channels":[],"trigger_mode":"mention_or_reply","dry_run":false,"llm_base_url":"http://127.0.0.1:18080","llm_health":{"ok":true,"status":200,"body":{"status":"ok"}},"thermal":{"ok":true,"temps":{"batt":31.4,"skin":38.015,"npu0":45.7},"reason":null}}
+
+=== 3. END-TO-END BRIDGE VERIFICATION (MOCK DISCORD + LIVE NPU LLM) ===
+[2026-12-07T20:17:50.277Z] [INFO] llm_ready {"baseUrl":"http://127.0.0.1:18080","model":"qwen3.5-4b"}
+[2026-12-07T20:17:50.305Z] [INFO] discord_auth_ok {"selfUserId":"900000000000000001","username":"self_user","channels":1,"triggerMode":"mention_or_reply","dryRun":false}
+[2026-12-07T20:17:50.313Z] [INFO] channel_resolved {"channelId":"800000000000000001","guildId":"700000000000000001","type":0,"name":"local-llm-test"}
+[2026-12-07T20:17:50.347Z] [INFO] gateway_ready {"type":"READY","selfUserId":"900000000000000001"}
+[2026-12-07T20:17:52.510Z] [INFO] reply_sent {"channelId":"800000000000000001","sentId":"200000000000000001","chunks":1,"elapsedMs":1951,"promptTokens":83,"completionTokens":13,"temps":{"batt":31.4,"skin":38.14,"npu0":46.5}}
+[2026-12-07T20:17:52.564Z] [WARN] gateway_disconnected {"reason":"op7 reconnect","fatal":false}
+[2026-12-07T20:17:54.258Z] [INFO] gateway_ready {"type":"RESUMED","selfUserId":"900000000000000001"}
+[2026-12-07T20:17:54.677Z] [INFO] stopped
+VERIFY_SUMMARY: {
+  "status": "PASS",
+  "ws_connections": 3,
+  "rest_requests": 5,
+  "rate_limit_429_retried": true,
+  "identify_capabilities": 1734653,
+  "op14_channels": [
+    "800000000000000001"
+  ],
+  "op6_resume_verified": true,
+  "fatal_4004_verified": true,
+  "cooldown_verified": true,
+  "thermal_gate_verified": true,
+  "live_llm_reply": "Hey! 7 plus 5 equals 12.",
+  "thermals_c": {
+    "batt": 31.4,
+    "skin": 38.748,
+    "npu0": 45.3
+  }
+}
+
+=== 4. STOP STANDALONE llm/ DAEMON ===
+OK: stopped llama-server (pid=11521)
+
+=== 5. GIT STATUS & SECRET HYGIENE CHECK ===
+ M .gitignore
+ M AGENTS.md
+?? discord/
+?? reports/phase1-cdsp-unsigned.txt
+?? reports/phase1-deep-probe.txt
+?? reports/phase1-hw-access.txt
+?? reports/phase1-npu-turnip.txt
+?? reports/phase1-probe.txt
+?? reports/phase2-backend-shootout.txt
+?? reports/phase2-backend-shootout2.txt
+?? reports/phase3-cand1-qwen35-4b-nohost.txt
+?? reports/phase3-cand1-qwen35-4b.txt
+?? reports/phase5-aegires-audit.txt
+?? reports/phase5-aegires-extra.txt
+?? reports/phase5-discord-verify.txt
+?? reports/phase5-workspace-check.txt
+FINAL_EXIT_CODE=0
+<<<END_OF_FILE: phase5-discord-verify.txt | sha256=9e3e87cf363db977e1ded773ae301275eefd64a87189de05b726cd1c41169e1d>>>

@@ -1,0 +1,371 @@
+
+=== 1. PATCH llm/llmctl.py (USE proc.poll() INSTEAD OF /proc/cmdline RACE) ===
+Patched llm/llmctl.py successfully
+diff --git a/llm/llmctl.py b/llm/llmctl.py
+index 5799642..8cca169 100755
+--- a/llm/llmctl.py
++++ b/llm/llmctl.py
+@@ -200,8 +200,9 @@ def cmd_start(cfg: dict) -> int:
+ 
+     deadline = t0 + float(cfg["start_timeout"])
+     while time.monotonic() < deadline:
+-        if is_running(cfg["pid_file"]) is None:
+-            print(f"ERROR: llama-server exited during startup (pid={proc.pid}). Last log lines:", file=sys.stderr)
++        rc = proc.poll()
++        if rc is not None:
++            print(f"ERROR: llama-server exited during startup (pid={proc.pid}, rc={rc}). Last log lines:", file=sys.stderr)
+             print(tail_file(cfg["log_file"], 25), file=sys.stderr)
+             cfg["pid_file"].unlink(missing_ok=True)
+             return 1
+
+=== 2. INSPECT discord/discordctl.mjs FOR STARTUP RACES ===
+     1	#!/usr/bin/env node
+     2	import fs from "node:fs";
+     3	import path from "node:path";
+     4	import { spawn } from "node:child_process";
+     5	import { fileURLToPath } from "node:url";
+     6	import { loadConfig, maskToken } from "./lib/config.mjs";
+     7	import { LocalLlmClient } from "./lib/llm_client.mjs";
+     8	import { checkThermalGate } from "./lib/thermal.mjs";
+     9	
+    10	const __dirname = path.dirname(fileURLToPath(import.meta.url));
+    11	const RUN_DIR = path.join(__dirname, ".run");
+    12	const PID_FILE = path.join(RUN_DIR, "discord.pid");
+    13	const LOG_FILE = path.join(RUN_DIR, "discord.log");
+    14	const BOT_SCRIPT = path.join(__dirname, "bot.mjs");
+    15	
+    16	function ensureRunDir() {
+    17	  fs.mkdirSync(RUN_DIR, { recursive: true });
+    18	}
+    19	
+    20	function readPid() {
+    21	  try {
+    22	    const p = Number.parseInt(fs.readFileSync(PID_FILE, "utf8").trim(), 10);
+    23	    return Number.isFinite(p) ? p : null;
+    24	  } catch {
+    25	    return null;
+    26	  }
+    27	}
+    28	
+    29	function isAlive(pid) {
+    30	  if (!pid) return false;
+    31	  try {
+    32	    process.kill(pid, 0);
+    33	    return true;
+    34	  } catch {
+    35	    return false;
+    36	  }
+    37	}
+    38	
+    39	function sleep(ms) {
+    40	  return new Promise((r) => setTimeout(r, ms));
+    41	}
+    42	
+    43	async function cmdStart() {
+    44	  ensureRunDir();
+    45	  const existing = readPid();
+    46	  if (isAlive(existing)) {
+    47	    console.log(`Already running (pid=${existing})`);
+    48	    return 0;
+    49	  }
+    50	  const cfg = loadConfig();
+    51	  if (!cfg.token) {
+    52	    console.error("ERROR: DISCORD_TOKEN missing in discord/.env");
+    53	    return 2;
+    54	  }
+    55	  if (cfg.channels.length === 0) {
+    56	    console.error("ERROR: DISCORD_CHANNELS missing in discord/.env");
+    57	    return 2;
+    58	  }
+    59	  const llm = new LocalLlmClient(cfg.llm);
+    60	  try {
+    61	    const h = await llm.health();
+    62	    if (!h.ok) {
+    63	      console.error(`ERROR: LLM server unhealthy at ${cfg.llm.baseUrl} (HTTP ${h.status})`);
+    64	      return 1;
+    65	    }
+    66	  } catch (err) {
+    67	    console.error(`ERROR: Cannot reach LLM server at ${cfg.llm.baseUrl}: ${err.message}`);
+    68	    console.error("Start the standalone LLM server first: python3 llm/llmctl.py start");
+    69	    return 1;
+    70	  }
+    71	
+    72	  const outFd = fs.openSync(LOG_FILE, "a");
+    73	  const child = spawn(process.execPath, [BOT_SCRIPT], {
+    74	    cwd: __dirname,
+    75	    detached: true,
+    76	    stdio: ["ignore", outFd, outFd],
+    77	  });
+    78	  child.unref();
+    79	  fs.closeSync(outFd);
+    80	  fs.writeFileSync(PID_FILE, `${child.pid}\n`, "utf8");
+    81	
+    82	  await sleep(600);
+    83	  if (!isAlive(child.pid)) {
+    84	    console.error("ERROR: Discord bridge exited immediately. Check logs:");
+    85	    await cmdLogs(25);
+    86	    return 1;
+    87	  }
+    88	  console.log(`Started discord bridge (pid=${child.pid}, log=${LOG_FILE})`);
+    89	  return 0;
+    90	}
+    91	
+    92	async function cmdStop() {
+    93	  const pid = readPid();
+    94	  if (!isAlive(pid)) {
+    95	    try { fs.unlinkSync(PID_FILE); } catch {}
+    96	    console.log("Not running.");
+    97	    return 0;
+    98	  }
+    99	  process.kill(pid, "SIGTERM");
+   100	  for (let i = 0; i < 30; i++) {
+   101	    if (!isAlive(pid)) break;
+   102	    await sleep(100);
+   103	  }
+   104	  if (isAlive(pid)) {
+   105	    process.kill(pid, "SIGKILL");
+   106	  }
+   107	  try { fs.unlinkSync(PID_FILE); } catch {}
+   108	  console.log(`Stopped discord bridge (pid=${pid})`);
+   109	  return 0;
+   110	}
+   111	
+   112	async function cmdStatus() {
+   113	  const pid = readPid();
+   114	  const alive = isAlive(pid);
+   115	  const cfg = loadConfig();
+   116	  let llmOk = false;
+   117	  try {
+   118	    llmOk = (await new LocalLlmClient(cfg.llm).health()).ok;
+   119	  } catch {}
+   120	  const thermal = checkThermalGate(cfg.thermal);
+   121	  console.log(
+   122	    JSON.stringify(
+   123	      {
+   124	        running: alive,
+   125	        pid: alive ? pid : null,
+   126	        token: maskToken(cfg.token),
+   127	        channels: cfg.channels,
+   128	        trigger_mode: cfg.triggerMode,
+   129	        dry_run: cfg.dryRun,
+   130	        llm_base_url: cfg.llm.baseUrl,
+   131	        llm_healthy: llmOk,
+   132	        thermal,
+   133	      },
+   134	      null,
+   135	      2
+   136	    )
+   137	  );
+   138	  return 0;
+   139	}
+   140	
+   141	async function cmdLogs(lines = 40) {
+   142	  if (!fs.existsSync(LOG_FILE)) {
+   143	    console.log("No log file yet.");
+   144	    return 0;
+   145	  }
+   146	  const content = fs.readFileSync(LOG_FILE, "utf8").split(/\r?\n/);
+   147	  console.log(content.slice(-lines).join("\n"));
+   148	  return 0;
+   149	}
+   150	
+   151	const cmd = process.argv[2] || "status";
+   152	let code = 0;
+   153	if (cmd === "start") code = await cmdStart();
+   154	else if (cmd === "stop") code = await cmdStop();
+   155	else if (cmd === "restart") {
+   156	  await cmdStop();
+   157	  code = await cmdStart();
+   158	} else if (cmd === "status") code = await cmdStatus();
+   159	else if (cmd === "logs") code = await cmdLogs(Number.parseInt(process.argv[3] || "40", 10) || 40);
+   160	else {
+   161	  console.error("Usage: node discord/discordctl.mjs <start|stop|restart|status|logs>");
+   162	  code = 2;
+   163	}
+   164	process.exit(code);
+
+=== 3. ADD TERMUX RULES (PROGRESS, NO HARDLINKS, NO /tmp) TO AGENTS.md ===
+Updated AGENTS.md
+diff --git a/AGENTS.md b/AGENTS.md
+index 7ac00df..40ea2bf 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -17,6 +17,8 @@ The owner has only a phone with Termux, no PC, and **no root**. The owner can ru
+ - If expected output is **<= 80 lines**: print directly to terminal (capped) and say `Paste back: <what>`.
+ - If expected output is **> 80 lines** (repo audits, build logs, multi-run thermal CSVs, probe dumps, source inspections): write to `reports/<name>.txt` AND copy to `$HOME/storage/downloads/<name>.txt` with a trailing `<<<END_OF_FILE: <name>.txt | sha256=...>>>` sentinel, print only a <= 20-line summary in terminal, and say `Attach: /sdcard/Download/<name>.txt`.
+ - **Full-capture `.txt` guarantee:** Whenever routing to a `.txt` file, capture the **entire** command execution (stdout + stderr, including setup, build/shell errors, unbuffered program output, and final exit code) inside the `.txt` file so even the smallest Termux error is recorded and the owner never has to paste terminal output alongside attaching the `.txt`.
++- **Live progress on long-running commands:** Whenever a redirected command may run longer than ~15 seconds (downloads, builds, benchmarks, clean-clone tests), emit compact timestamped progress lines directly to the terminal (e.g., via `exec 3>&1` and `>&3`) while still capturing 100% of stdout+stderr in `reports/<name>.txt`.
++- **Android Termux environment constraints:** Never use `/tmp` (not writable on unrooted Android — always use `$TMPDIR` or workspace-local directories like `.cache/`), and never use `ln` hardlinks (`EACCES` under Android SELinux — use `ln -s` symlinks or direct paths).
+ - **Android MediaStore refresh:** Before writing or copying any file (including `pack-llm.txt` and `reports/*.txt`) into `$HOME/storage/downloads/` (`/sdcard/Download/`), always `rm -f` the destination first so Android's file picker refreshes file size and timestamp instead of showing stale cached metadata.
+ 
+ ## Single Memory (`STATE.md`)
+
+=== 4. COMMIT & PUSH llmctl.py FIX + AGENTS.md RULES ===
+[main 54639fd] fix(llmctl): use proc.poll() in startup loop to avoid /proc/cmdline race
+ 2 files changed, 5 insertions(+), 2 deletions(-)
+To https://github.com/cozmicat123/local-llm-stack.git
+   bd802c1..54639fd  main -> main
+
+=== 5. STOP EXISTING SERVICES & CLEAN CLONE FROM PRIVATE GITHUB REPO ===
+Not running.
+OK: llama-server is not running
+Cloning into '/data/data/com.termux/files/usr/tmp/clean-resetup-test'...
+54639fd fix(llmctl): use proc.poll() in startup loop to avoid /proc/cmdline race
+
+=== 6. VERIFY --verify-only FAILS FAST ON EMPTY CLONE ===
+FAIL runtime (b13043) missing: /data/data/com.termux/files/usr/tmp/clean-resetup-test/llm/.runtime/llama-b13043-bin-android-arm64-snapdragon.tar.gz
+PASS: --verify-only correctly failed on empty clone
+
+=== 7. FRESH RUNTIME DOWNLOAD + SYMLINKED MODEL FULL SHA256 VERIFY + EXTRACT ===
+GET  runtime (b13043) -> /data/data/com.termux/files/usr/tmp/clean-resetup-test/llm/.runtime/llama-b13043-bin-android-arm64-snapdragon.tar.gz
+  % Total    % Received % Xferd  Average Speed  Time    Time    Time   Current
+                                 Dload  Upload  Total   Spent   Left   Speed
+  0      0   0      0   0      0      0      0                              0  0      0   0      0   0      0      0      0                              0  0      0   0      0   0      0      0      0                              0
+  0      0   0      0   0      0      0      0                              0  0 69.53M   0 413.1k   0      0 217.6k      0   05:27   00:01   05:26 389.6k  1 69.53M   1  1.29M   0      0 456.7k      0   02:35   00:02   02:33 642.1k  3 69.53M   3  2.71M   0      0 704.6k      0   01:41   00:03   01:38 894.5k  6 69.53M   6  4.27M   0      0 885.5k      0   01:20   00:04   01:16  1.04M  9 69.53M   9  6.91M   0      0  1.16M      0   00:59   00:05   00:54  1.35M 14 69.53M  14 10.24M   0      0  1.47M      0   00:47   00:06   00:41  1.94M 21 69.53M  21 15.23M   0      0  1.90M      0   00:36   00:07   00:29  2.73M 32 69.53M  32 22.45M   0      0  2.49M      0   00:27   00:08   00:19  3.91M 43 69.53M  43 30.16M   0      0  3.01M      0   00:23   00:09   00:14  5.12M 54 69.53M  54 38.03M   0      0  3.45M      0   00:20   00:10   00:10  6.17M 66 69.53M  66 45.89M   0      0  3.82M      0   00:18   00:11   00:07  7.06M 76 69.53M  76 53.52M   0      0  4.11M      0   00:16   00:13   00:03  7.64M 86 69.53M  86 60.35M   0      0  4.30M      0   00:16   00:14   00:02  7.56M 97 69.53M  97 67.55M   0      0  4.50M      0   00:15   00:15          7.45M100 69.53M 100 69.53M   0      0  4.56M      0   00:15   00:15          7.45M100 69.53M 100 69.53M   0      0  4.56M      0   00:15   00:15          7.45M100 69.53M 100 69.53M   0      0  4.56M      0   00:15   00:15          7.45M
+OK   runtime (b13043) downloaded & verified (54d63017a1104eadb15ca36256e61882d494f5e6400adca8d737346baef69c50)
+OK   model (qwen3.5-4b) (sha256 verified: /data/data/com.termux/files/usr/tmp/clean-resetup-test/llm/.models/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf)
+EXTRACT /data/data/com.termux/files/usr/tmp/clean-resetup-test/llm/.runtime/llama-b13043-bin-android-arm64-snapdragon.tar.gz -> /data/data/com.termux/files/usr/tmp/clean-resetup-test/llm/.runtime
+OK   runtime binary: /data/data/com.termux/files/usr/tmp/clean-resetup-test/llm/.runtime/llama-b13043/bin/llama-server
+OK   HTP v75 library: /data/data/com.termux/files/usr/tmp/clean-resetup-test/llm/.runtime/llama-b13043/lib/libggml-htp-v75.so
+OK   model ready: /data/data/com.termux/files/usr/tmp/clean-resetup-test/llm/.models/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf
+OK   runtime (b13043) (sha256 verified: /data/data/com.termux/files/usr/tmp/clean-resetup-test/llm/.runtime/llama-b13043-bin-android-arm64-snapdragon.tar.gz)
+OK   model (qwen3.5-4b) (sha256 verified: /data/data/com.termux/files/usr/tmp/clean-resetup-test/llm/.models/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf)
+OK   runtime binary: /data/data/com.termux/files/usr/tmp/clean-resetup-test/llm/.runtime/llama-b13043/bin/llama-server
+OK   HTP v75 library: /data/data/com.termux/files/usr/tmp/clean-resetup-test/llm/.runtime/llama-b13043/lib/libggml-htp-v75.so
+OK   model ready: /data/data/com.termux/files/usr/tmp/clean-resetup-test/llm/.models/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf
+
+=== 8. STRESS TEST 5x START/STOP CYCLES IN CLEAN CLONE (RACE FIX PROOF) ===
+OK: llama-server ready in 6.55s (pid=23282, url=http://127.0.0.1:18080, alias=qwen3.5-4b, power=balanced)
+temps(C): batt=32.8 shellB=30.3 skin=41.3 cpu0=65.6 npu0=58.0
+OK: stopped llama-server (pid=23282)
+OK: llama-server ready in 7.06s (pid=23952, url=http://127.0.0.1:18080, alias=qwen3.5-4b, power=balanced)
+temps(C): batt=32.8 shellB=31.2 skin=44.4 cpu0=75.8 npu0=61.5
+OK: stopped llama-server (pid=23952)
+OK: llama-server ready in 7.07s (pid=24597, url=http://127.0.0.1:18080, alias=qwen3.5-4b, power=balanced)
+temps(C): batt=32.8 shellB=31.6 skin=45.6 cpu0=66.4 npu0=59.2
+OK: stopped llama-server (pid=24597)
+OK: llama-server ready in 6.05s (pid=25249, url=http://127.0.0.1:18080, alias=qwen3.5-4b, power=balanced)
+temps(C): batt=32.8 shellB=33.8 skin=46.5 cpu0=56.1 npu0=55.6
+OK: stopped llama-server (pid=25249)
+OK: llama-server ready in 6.55s (pid=25908, url=http://127.0.0.1:18080, alias=qwen3.5-4b, power=balanced)
+temps(C): batt=32.9 shellB=34.7 skin=45.1 cpu0=51.4 npu0=50.9
+OK: stopped llama-server (pid=25908)
+PASS: 5/5 clean start/stop cycles succeeded
+
+=== 9. START STANDALONE llm/ DAEMON & VERIFY HEALTH/MODELS/CHAT ===
+OK: llama-server ready in 6.55s (pid=26569, url=http://127.0.0.1:18080, alias=qwen3.5-4b, power=balanced)
+temps(C): batt=33.0 shellB=35.2 skin=44.2 cpu0=49.9 npu0=49.3
+state:   RUNNING
+pid:     26569
+rss:     623152 kB
+url:     http://127.0.0.1:18080
+alias:   qwen3.5-4b
+power:   balanced
+health:  {"status": "ok"}
+temps(C): batt=33.0 shellB=35.2 skin=44.1 cpu0=49.9 npu0=48.9
+{"status": "ok"}
+{
+  "models": [
+    {
+      "name": "qwen3.5-4b",
+      "model": "qwen3.5-4b",
+      "modified_at": "",
+      "size": "",
+      "digest": "",
+      "type": "model",
+      "description": "",
+      "tags": [
+        ""
+      ],
+      "capabilities": [
+        "completion"
+      ],
+      "parameters": "",
+      "details": {
+        "parent_model": "",
+        "format": "gguf",
+        "family": "",
+        "families": [
+          ""
+        ],
+        "parameter_size": "",
+        "quantization_level": ""
+      }
+    }
+  ],
+  "object": "list",
+  "data": [
+    {
+      "id": "qwen3.5-4b",
+      "aliases": [
+        "qwen3.5-4b"
+      ],
+      "tags": [],
+      "object": "model",
+      "architecture": {
+        "input_modalities": [
+          "text"
+        ],
+        "output_modalities": [
+          "text"
+        ]
+      },
+      "created": 1796676557,
+      "owned_by": "llamacpp",
+      "meta": {
+        "vocab_type": 2,
+        "n_vocab": 248320,
+        "n_ctx": 4096,
+        "n_ctx_train": 262144,
+        "n_embd": 2560,
+        "n_params": 4205751296,
+        "size": 2696546304,
+        "ftype": "Q4_K - Medium"
+      }
+    }
+  ]
+}
+RESETUP_OK
+[wall=0.65s pp=49.0t/s tg=12.3t/s reasoning_leak=False]
+
+=== 10. RUN FULL discord/verify.mjs AGAINST CLEAN CLONE DAEMON ===
+[2026-12-07T20:49:19.213Z] [INFO] llm_ready {"baseUrl":"http://127.0.0.1:18080","model":"qwen3.5-4b"}
+[2026-12-07T20:49:19.254Z] [INFO] discord_auth_ok {"selfUserId":"900000000000000001","username":"self_user","channels":1,"triggerMode":"mention_or_reply","dryRun":false}
+[2026-12-07T20:49:19.262Z] [INFO] channel_resolved {"channelId":"800000000000000001","guildId":"700000000000000001","type":0,"name":"local-llm-test"}
+[2026-12-07T20:49:19.299Z] [INFO] gateway_ready {"type":"READY","selfUserId":"900000000000000001"}
+[2026-12-07T20:49:21.286Z] [INFO] reply_sent {"channelId":"800000000000000001","sentId":"200000000000000001","chunks":1,"elapsedMs":1779,"promptTokens":83,"completionTokens":13,"temps":{"batt":33,"skin":43.823,"npu0":49.7}}
+[2026-12-07T20:49:21.311Z] [WARN] gateway_disconnected {"reason":"op7 reconnect","fatal":false}
+[2026-12-07T20:49:22.786Z] [INFO] gateway_ready {"type":"RESUMED","selfUserId":"900000000000000001"}
+[2026-12-07T20:49:23.230Z] [INFO] stopped
+VERIFY_SUMMARY: {
+  "status": "PASS",
+  "ws_connections": 3,
+  "rest_requests": 5,
+  "rate_limit_429_retried": true,
+  "identify_capabilities": 1734653,
+  "op14_channels": [
+    "800000000000000001"
+  ],
+  "op6_resume_verified": true,
+  "fatal_4004_verified": true,
+  "cooldown_verified": true,
+  "thermal_gate_verified": true,
+  "live_llm_reply": "Hey! 7 + 5 equals 12.",
+  "thermals_c": {
+    "batt": 33,
+    "skin": 44.381,
+    "npu0": 57.6
+  }
+}
+
+=== 11. VERIFY .env.example -> .env + discord/bot.mjs --check ===
+[2026-12-07T20:49:23.978Z] [INFO] check {"token_set":true,"token_masked":"dumm...oken","token_user_id":null,"channels":["800000000000000001"],"trigger_mode":"mention_or_reply","dry_run":false,"llm_base_url":"http://127.0.0.1:18080","llm_health":{"ok":true,"status":200,"body":{"status":"ok"}},"thermal":{"ok":true,"temps":{"batt":33,"skin":44.672,"npu0":57.6},"reason":null}}
+
+=== 12. CLEAN TEARDOWN & FINAL STATUS ===
+OK: stopped llama-server (pid=26569)
+state:   STOPPED
+url:     http://127.0.0.1:18080
+temps(C): batt=33.0 shellB=35.4 skin=44.9 cpu0=66.8 npu0=56.8
+CLEAN_RESETUP_PASS=1
+FINAL_EXIT_CODE=0
+<<<END_OF_FILE: phase6-clean-resetup.txt | sha256=908c446d4e97a44fb79550714ebd78bcb17c44453defb342407b2186d883d243>>>
