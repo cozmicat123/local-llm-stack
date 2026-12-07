@@ -1,0 +1,15 @@
+.env
+*.env
+*token*
+*secret*
+models/
+*.gguf
+*.bin
+*.dlc
+*.onnx
+*.tflite
+*.so
+*.zip
+repos/
+reports/raw/
+benchmarks/bin/
