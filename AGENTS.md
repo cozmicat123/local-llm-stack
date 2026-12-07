@@ -15,6 +15,7 @@ The owner has only a phone with Termux, no PC, and **no root**. The owner can ru
 ## Smart Output Routing (Terminal vs `.txt` File)
 - If expected output is **<= 80 lines**: print directly to terminal (capped) and say `Paste back: <what>`.
 - If expected output is **> 80 lines** (repo audits, build logs, multi-run thermal CSVs, probe dumps, source inspections): write to `reports/<name>.txt` AND copy to `$HOME/storage/downloads/<name>.txt` with a trailing `<<<END_OF_FILE: <name>.txt | sha256=...>>>` sentinel, print only a <= 20-line summary in terminal, and say `Attach: /sdcard/Download/<name>.txt`.
+- **Full-capture `.txt` guarantee:** Whenever routing to a `.txt` file, capture the **entire** command execution (stdout + stderr, including setup, build/shell errors, unbuffered program output, and final exit code) inside the `.txt` file so even the smallest Termux error is recorded and the owner never has to paste terminal output alongside attaching the `.txt`.
 
 ## Single Memory (`STATE.md`)
 - Workspace: `~/local-llm-stack` (`reports/`, `benchmarks/`, `reference/aegires-api/`, `repos/` for shallow clones; implementation layout TBD after Phase 2 research).
@@ -35,6 +36,8 @@ The owner has only a phone with Termux, no PC, and **no root**. The owner can ru
    - Disqualify any setup that steadily climbs in temperature or throttles during normal chat cadence.
 9. **Modular Decoupling Constraint (Requirement, Not Pre-Decided Layout):** Once Phase 1–2 probes determine the winning runtime and host, design a clean, non-spaghetti separation between (a) the reusable local LLM inference setup/boundary and (b) the Discord channel chat integration, so reusing the LLM setup for another purpose requires zero rewrite of the LLM side. Prefer low-overhead, lightweight, zero-telemetry tooling.
 10. **Aegires Reference & Secret Hygiene:** Read `reference/aegires-api/` before designing the Discord integration. NEVER commit tokens, `.env`, personal IDs, or multi-GB model weights to git, `STATE.md`, or `pack-llm.txt`. Audit `git status` and staged diffs before every push.
+11. **Never assume `ENOENT` / not-found means absence:** When a probe hits `No such file or directory` or `not found`, suspect a guessed path or filename first—enumerate/search parent directories, `/sys`, ELF strings, or package lists before concluding a file, device node, or feature does not exist.
+12. **Web search welcomed (paired with on-device verification):** Web searches (official docs, GitHub repos/issues/releases, Reddit/forum PoCs) are allowed and encouraged whenever plausible to uncover current runtimes, flags, and workarounds—never replace on-device probes, and always verify web leads empirically on this device.
 
 ## Phases & New Chats (One Phase = One Chat)
 - **Phase 1 — Unrooted Device & Permission Probe:** Probe CPU ISA/topology, free RAM, readable thermal/battery sensors, `/dev/kgsl-3d0` (system Vulkan, 412Banner Turnip `aef7195d4f`, OpenCL), Hexagon NPU (`libcdsprpc.so` / `/dev/adsprpc*` / QNN/HTP unrooted access), and available Termux toolchain; verify `reference/aegires-api/`.
