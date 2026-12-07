@@ -1,0 +1,474 @@
+=== TIMESTAMP: 2026-12-07T15:33:58+05:30 ===
+=== TERMUX PACKAGES ===
+
+WARNING: apt does not have a stable CLI interface. Use with caution in scripts.
+
+Package: llama-cpp
+Version: 1.1.1
+Maintainer: @termux
+Installed-Size: 24.1 MB
+Depends: libandroid-spawn, libc++, libcurl
+Suggests: llama-cpp-backend-vulkan, llama-cpp-backend-opencl
+Homepage: https://github.com/ggml-org/llama.cpp
+Download-Size: 7664 kB
+APT-Sources: https://mirror.nevacloud.com/applications/termux/termux-main stable/main aarch64 Packages
+Description: LLM inference in C/C++
+
+Package: llama-cpp-backend-vulkan
+Version: 1.1.1
+Maintainer: @termux
+Installed-Size: 26.3 MB
+Depends: llama-cpp (= 1.1.1)
+Recommends: vulkan-loader
+Suggests: vulkan-loader-generic, mesa-vulkan-icd-freedreno
+Homepage: https://github.com/ggml-org/llama.cpp
+Download-Size: 2795 kB
+APT-Sources: https://mirror.nevacloud.com/applications/termux/termux-main stable/main aarch64 Packages
+Description: Vulkan Backend for LLaMA.cpp
+
+Package: llama-cpp-backend-opencl
+Version: 1.1.1
+Maintainer: @termux
+Installed-Size: 4383 kB
+Depends: llama-cpp (= 1.1.1)
+Recommends: ocl-icd
+Suggests: opencl-vendor-driver | clvk
+Homepage: https://github.com/ggml-org/llama.cpp
+Download-Size: 596 kB
+APT-Sources: https://mirror.nevacloud.com/applications/termux/termux-main stable/main aarch64 Packages
+Description: OpenCL Backend for LLaMA.cpp
+
+Package: mesa-vulkan-icd-freedreno
+Version: 26.3.1
+Maintainer: @termux
+Installed-Size: 13.5 MB
+Provides: mesa-vulkan-icd-freedreno-dri3
+Depends: libandroid-shmem, libc++, libdrm, libx11, libxcb, libxshmfence, libwayland, vulkan-loader-generic, zlib, zstd
+Breaks: mesa-vulkan-icd-freedreno-dri3
+Replaces: mesa-vulkan-icd-freedreno-dri3
+Homepage: https://www.mesa3d.org
+Download-Size: 1630 kB
+APT-Sources: https://mirror.nevacloud.com/applications/termux/termux-main stable/main aarch64 Packages
+Description: Mesa's Freedreno Vulkan ICD
+
+Package: pipetto-crypto-vulkan-icd-wrapper
+Version: 0.0.2
+Maintainer: @termux
+Installed-Size: 1659 kB
+Depends: libadrenotools, libandroid-shmem, libc++, libdrm, libwayland, libx11, libxcb, libxshmfence, vulkan-loader-generic
+Homepage: https://github.com/Pipetto-crypto/mesa
+Download-Size: 416 kB
+APT-Sources: https://mirror.nevacloud.com/applications/termux/termux-main stable/main aarch64 Packages
+Description: Android's Vulkan driver as a Vulkan ICD (AdrenoTools included)
+
+Package: opencl-vendor-driver
+Version: 0.3-2
+Maintainer: @termux
+Installed-Size: 65.5 kB
+Recommends: llvm, ocl-icd, patchelf
+Homepage: https://termux.dev
+Download-Size: 2632 B
+APT-Sources: https://mirror.nevacloud.com/applications/termux/termux-main stable/main aarch64 Packages
+Description: OpenCL driver from system vendor
+
+=== APT SEARCH LLM/NPU/GPU ===
+llama-cpp - LLM inference in C/C++
+llama-cpp-backend-opencl - OpenCL Backend for LLaMA.cpp
+llama-cpp-backend-vulkan - Vulkan Backend for LLaMA.cpp
+mesa-opencl-icd-rusticl - Mesa's Rusticl OpenCL ICD
+mesa-vulkan-icd-freedreno - Mesa's Freedreno Vulkan ICD
+mesa-vulkan-icd-swrast - Mesa's Swrast Vulkan ICD
+mesa-vulkan-icd-virtio - Mesa's VirtIO Vulkan ICD
+ollama - Get up and running with large language models
+ollama-backend-vulkan - Vulkan Backend for Ollama
+onnxruntime - Cross-platform, high performance ML inferencing and training accelerator
+opencl-clhpp - Khronos OpenCL C++ Headers
+opencl-headers - Khronos OpenCL-Headers
+opencl-vendor-driver - OpenCL driver from system vendor
+pipetto-crypto-vulkan-icd-wrapper - Android's Vulkan driver as a Vulkan ICD (AdrenoTools included)
+python-onnxruntime - Cross-platform, high performance ML inferencing and training accelerator (Python bindings)
+vulkan-extension-layer - Vulkan Extension Layer
+vulkan-headers - Vulkan Header files and API registry
+vulkan-icd - A metapackage that provides Vulkan ICDs
+vulkan-loader - A metapackage that provides vulkan loader library
+vulkan-loader-android - Vulkan Loader for Android
+vulkan-loader-generic - Vulkan Loader
+vulkan-tools - Vulkan Tools and Utilities
+vulkan-utility-libraries - Utility Libraries for Vulkan
+vulkan-validation-layers - Vulkan Validation Layers
+vulkan-volk - Meta loader for Vulkan API
+=== GITHUB AUTH: token-present ===
+
+=== REPO: ggml-org/llama.cpp ===
+stars=138006 pushed=2026-12-07T09:54:08Z branch=master desc=LLM inference in C/C++
+latest_release=v1.1.1 date=2026-12-04T08:21:49Z assets=1
+head=8008acea1a4c date=2026-12-07T09:54:08Z msg=ui: remove dead code (#33980)
+dir[ggml/src]: CMakeLists.txt, ggml-alloc.c, ggml-backend-dl.cpp, ggml-backend-dl.h, ggml-backend-impl.h, ggml-backend-meta.cpp, ggml-backend-reg.cpp, ggml-backend.cpp, ggml-blas/, ggml-cann/, ggml-common.h, ggml-cpu/, ggml-cuda/, ggml-et/, ggml-feats.h, ggml-hexagon/, ggml-hip/, ggml-hrx/, ggml-impl.h, ggml-metal/, ggml-musa/, ggml-opencl/, ggml-openvino/, ggml-opt.cpp, ggml-quants.c, ggml-quants.h, ggml-rpc/, ggml-sycl/, ggml-threading.cpp, ggml-threading.h, ggml-version.h.in, ggml-virtgpu/, ggml-vulkan/, ggml-webgpu/, ggml-zdnn/, ggml-zendnn/, ggml.c, ggml.cpp, gguf.cpp
+dir[docs/backend]: AOCL.md, BLIS.md, CANN.md, CUDA-FEDORA.md, ET.md, OPENCL.md, OPENVINO.md, SYCL.md, VirtGPU.md, VirtGPU/, ZenDNN.md, snapdragon/, zDNN.md
+
+=== REPO: alibaba/MNN ===
+stars=16736 pushed=2026-12-07T04:26:13Z branch=master desc=MNN: A blazing-fast, lightweight inference engine battle-tested by Alibaba, powering high-performance on-device LLMs and Edge AI.
+latest_release=3.6.2 date=2026-10-29T09:38:22Z assets=6
+head=4621e626b9fe date=2026-12-07T04:26:10Z msg=[Core:Perf] Reduce inference runtime binary size across backends
+dir[source/backend]: arm82/, coreml/, cpu/, cuda/, hexagon/, hiai/, metal/, musa/, neuropilot/, nnapi/, opencl/, opengl/, qnn/, rknn/, tensorrt/, vulkan/
+dir[transformers/llm/engine]: CMakeLists.txt, app/, delegates/, demo/, include/, ios/, src/, test/, tools/
+
+=== REPO: pytorch/executorch ===
+stars=5216 pushed=2026-12-07T09:57:32Z branch=main desc=On-device AI across mobile, embedded and edge for PyTorch
+latest_release=v1.6.0 date=2026-11-12T17:01:41Z assets=2
+head=743e762e896f date=2026-12-07T09:42:55Z msg=Add LFM3-1.7B to the generic LLM export path (XNNPACK) (#25156)
+dir[backends/qualcomm]: .coveragerc, BUCK, CMakeLists.txt, README.md, __init__.py, _passes/, aot/, bc/, builders/, custom_op/, debugger/, export_utils.py, genai_pipeline/, partition/, python/, qnn_preprocess.py, quantizer/, recipes/, requirements.txt, runtime/, scripts/, serialization/, setup.md, targets.bzl, tests/, third-party/, utils/
+dir[examples/qualcomm/oss_scripts/llama]: BUCK, CMakeLists.txt, README.md, __init__.py, artifacts/, assets/, dataset/, decoder_constants.py, encoder/, evaluator/, inference/, llama.py, masking_utils.py, mix_precision_analyzer.py, model/, qnn_llama_runner.cpp, qnn_multimodal_runner.cpp, quantization_guidance.md, quantize/, range_setting_pt2e.py, runner/, static_llm_quant_recipe.py, targets.bzl, tokenizer.py, train/, utils.py, wrappers/
+
+=== REPO: google-ai-edge/LiteRT-LM ===
+stars=7019 pushed=2026-12-07T09:01:27Z branch=main desc=LiteRT-LM is Google's production-ready, high-performance, open-source inference framework for deploying Large Language Models on edge devices.
+latest_release=v0.20.1 date=2026-12-03T21:05:22Z assets=4
+head=03c9acd68df0 date=2026-12-07T09:01:08Z msg=models: add Granite 4.2 chat template and metadata
+dir[/]: .bazeliskrc, .bazelrc, .bazelversion, .gitattributes, .github/, .gitignore, .lfsconfig, BUILD, BUILD.llguidance, CMakeLists.txt, CMakePresets.json, CODE_OF_CONDUCT.md, CONTRIBUTING.md, Cargo.lock, Cargo.toml, GOVERNANCE.md, LICENSE, PATCH.llguidance_grammar, PATCH.llguidance_numeric, PATCH.llguidance_perf, PATCH.llguidance_regexvec, PATCH.toktrie, Package.swift, README.md, WORKSPACE, __init__.py, agents/, android_ndk_env.bzl, build_config/, c/, cargo-bazel-lock.json, cmake/, colabs/, cxxbridge_cmd/, docs/, js/, kotlin/, models/, omni/, prebuilt/
+
+=== REPO: NexaAI/nexa-sdk ===
+stars=8589 pushed=2026-12-07T07:48:12Z branch=main desc=Run frontier LLMs and VLMs locally on Qualcomm devices across NPU, GPU, and CPU with a few lines of code
+latest_release=v0.12.2 date=2026-12-07T08:18:32Z assets=28
+head=5d3b026cc5ee date=2026-12-07T05:21:31Z msg=Merge pull request #1721 from qualcomm/fix/qwen3-coder-toolcall-no-opener
+dir[/]: .bazelignore, .bazelrc, .bazelversion, .clang-format, .claude/, .github/, .gitignore, .gitmodules, .mailmap, .semgrepignore, BUILD.bazel, CLAUDE.md, CODE-OF-CONDUCT.md, CODEOWNERS, CONTRIBUTING.md, GenieX-Logo-Hor-1-Black.png, GenieX-Logo-Hor-1-White.png, LICENSE, MODULE.bazel, MODULE.bazel.lock, NOTICE, README.md, README_zh-CN.md, SECURITY.md, bindings/, cli/, docs/, examples/, notes/, repolint.json, scripts/, sdk/, tests/, third-party/
+
+=== REPO: mlc-ai/mlc-llm ===
+stars=23542 pushed=2026-11-21T11:46:42Z branch=main desc=Universal LLM Deployment Engine with ML Compilation
+latest_release=NONE (HTTP Error 404: Not Found)
+head=ca6274826acd date=2026-11-21T11:36:49Z msg=[Conversation] Match Gemma 4 large text chat templates (#3605)
+dir[/]: .clang-format, .github/, .gitignore, .gitmodules, .pre-commit-config.yaml, .yamllint.yaml, 3rdparty/, CMakeLists.txt, CONTRIBUTORS.md, LICENSE, NOTICE, README.md, android/, ci/, cmake/, cpp/, docs/, examples/, ios/, pyproject.toml, python/, scripts/, site/, tests/, version.py, web/
+
+=== REPO: ikawrakow/ik_llama.cpp ===
+stars=3480 pushed=2026-12-07T08:25:26Z branch=main desc=llama.cpp fork with additional SOTA quants and improved performance
+latest_release=NONE (HTTP Error 404: Not Found)
+head=c1ff7dc1a996 date=2026-12-07T06:39:35Z msg=qwen4: DFlash2 speculative decoding (#3103)
+dir[ggml/src]: CMakeLists.txt, cmake/, ggml-alloc.c, ggml-backend-impl.h, ggml-backend.cpp, ggml-cann.cpp, ggml-cann/, ggml-common.h, ggml-cuda.cu, ggml-cuda/, ggml-impl.h, ggml-metal.m, ggml-metal.metal, ggml-moe-prefetch.cpp, ggml-moe-prefetch.h, ggml-quants.c, ggml-quants.h, ggml-rpc-transport.cpp, ggml-rpc-transport.h, ggml-rpc.cpp, ggml-sycl.cpp, ggml-sycl/, ggml-utils.h, ggml-vulkan.cpp, ggml.c, iqk/, llamafile/, tq-lut-i8.h, vulkan-shaders/
+
+=== RAW: termux/termux-packages/master/packages/llama-cpp/build.sh ===
+(showing <= 120 of 50 lines)
+TERMUX_PKG_HOMEPAGE=https://github.com/ggml-org/llama.cpp
+TERMUX_PKG_DESCRIPTION="LLM inference in C/C++"
+TERMUX_PKG_LICENSE="MIT"
+TERMUX_PKG_MAINTAINER="@termux"
+TERMUX_PKG_VERSION="1.1.1"
+TERMUX_PKG_SRCURL="https://github.com/ggml-org/llama.cpp/archive/refs/tags/v${TERMUX_PKG_VERSION}.tar.gz"
+TERMUX_PKG_SHA256=fc070bab744397dba8bff7caf1b14346ff6305418da6a456ac5b74e293e4ed7b
+TERMUX_PKG_AUTO_UPDATE=true
+TERMUX_PKG_DEPENDS="libandroid-spawn, libc++, libcurl"
+TERMUX_PKG_BUILD_DEPENDS="ocl-icd, opencl-headers, spirv-headers, vulkan-headers"
+TERMUX_PKG_SUGGESTS="llama-cpp-backend-vulkan, llama-cpp-backend-opencl"
+TERMUX_PKG_EXTRA_CONFIGURE_ARGS="
+-DBUILD_SHARED_LIBS=ON
+-DLLAMA_BUILD_TESTS=OFF
+-DLLAMA_SUBPROCESS=ON
+-DLLAMA_BUILD_IS_DEV=OFF
+-DGGML_BACKEND_DL=ON
+-DGGML_BACKEND_DIR=$TERMUX_PREFIX/lib
+-DGGML_OPENMP=OFF
+-DGGML_VULKAN=ON
+-DGGML_VULKAN_SHADERS_GEN_TOOLCHAIN=$TERMUX_PKG_BUILDER_DIR/host-toolchain.cmake
+-DGGML_OPENCL=ON
+"
+
+# XXX: llama.cpp uses `int64_t`, but on 32-bit Android `size_t` is `int32_t`.
+# XXX: I don't think it will work if we simply casting it.
+TERMUX_PKG_EXCLUDED_ARCHES="arm, i686"
+
+termux_step_pre_configure() {
+	# Enable subprocess support on Android without requiring API 34.
+	# Use fork + exec for subprocess working-directory handling.
+	CFLAGS+=" -D_GNU_SOURCE -DSUBPROCESS_SPAWN_VIA_FORK=1"
+	CXXFLAGS+=" -D_GNU_SOURCE -DSUBPROCESS_SPAWN_VIA_FORK=1"
+
+	export PATH="$NDK/shader-tools/linux-x86_64:$PATH"
+	LDFLAGS+=" -landroid-spawn"
+
+	local _libvulkan=vulkan
+	if [[ "${TERMUX_ON_DEVICE_BUILD}" == "false" && "${TERMUX_PKG_API_LEVEL}" -lt 28 ]]; then
+		_libvulkan="${TERMUX_STANDALONE_TOOLCHAIN}/sysroot/usr/lib/${TERMUX_HOST_PLATFORM}/28/libvulkan.so"
+	fi
+	TERMUX_PKG_EXTRA_CONFIGURE_ARGS+=" -DVulkan_LIBRARY=${_libvulkan}"
+}
+
+termux_step_post_make_install() {
+	mkdir -p "$TERMUX_PREFIX"/lib
+	cp -f "$TERMUX_PKG_BUILDDIR"/bin/libggml-cpu.so "$TERMUX_PREFIX"/lib/
+	cp -f "$TERMUX_PKG_BUILDDIR"/bin/libggml-opencl.so "$TERMUX_PREFIX"/lib/
+	cp -f "$TERMUX_PKG_BUILDDIR"/bin/libggml-vulkan.so "$TERMUX_PREFIX"/lib/
+}
+
+=== RAW: ggml-org/llama.cpp/master/docs/backend/Hexagon.md ===
+ERR: HTTP Error 404: Not Found
+
+=== RAW: ggml-org/llama.cpp/master/docs/backend/OpenCL.md ===
+ERR: HTTP Error 404: Not Found
+
+=== RAW: ggml-org/llama.cpp/master/docs/backend/Vulkan.md ===
+ERR: HTTP Error 404: Not Found
+
+=== RAW: ggml-org/llama.cpp/master/ggml/src/ggml-hexagon/README.md ===
+ERR: HTTP Error 404: Not Found
+
+=== RAW: alibaba/MNN/master/transformers/llm/engine/README.md ===
+ERR: HTTP Error 404: Not Found
+
+=== RAW: pytorch/executorch/main/backends/qualcomm/README.md ===
+(showing <= 70 of 141 lines)
+# Qualcomm AI Engine Direct Backend
+
+Disclaimer: At present, we do not offer any backward compatibility guarantees
+for any APIs. We are currently in a development phase, and as such,
+we reserve the right to modify interfaces and implementations.
+
+This backend is implemented on the top of
+[Qualcomm AI Engine Direct SDK](https://developer.qualcomm.com/software/qualcomm-ai-engine-direct-sdk).
+Please follow [tutorial](../../docs/source/backends-qualcomm.md) to setup environment, build, and run executorch models by this backend (Qualcomm AI Engine Direct is also referred to as QNN in the source and documentation).
+
+A website version of the tutorial is [here](https://pytorch.org/executorch/main/backends-qualcomm).
+
+## Delegate Options
+
+Please check `generate_qnn_executorch_compiler_spec()` in
+[utils.py](utils/utils.py) for supported SoC and inference type.
+
+### Supported Chipset
+The supported Qualcomm SoCs are detailed in `QcomChipset`. Please navigate to [qc_schema.py](serialization/qc_schema.py).
+
+### Adding more supported Chipset
+Currently, users cannot add additional chipset models because the chipset ID is not accessible to community users. If you have specific chipset models you wish to add, please contact one of the authors in the `Code Reviews` section at the bottom of this page.
+
+### Supported Inference Type
+- Quantized
+- FP16
+
+### Supported Backend Type
+- QNN GPU
+- QNN HTP
+- QNN LPAI
+  - Currently, only LPAI Arch v6 is supported, which requires QNN SDK version 2.39 or higher.
+  - Please check `_soc_info_table` in [qc_schema.py](serialization/qc_schema.py) to find the supported chipsets.
+  - The skel library needs to be signed for LPAI to work. Please confirm if you are able to sign it. You can use [sign_library.sh](scripts/sign_library.sh) to sign the skel library.
+  
+
+## Directory Structure
+
+```
+backends/qualcomm
+├── aot # Codes for generating QNN context binary (AoT Part).
+|   ├── wrappers # Wrapper of QNN data structures for ease of use.
+|   └── python # Python interface for using QNN libraries.
+├── builders # Codes for lowering each operators (AoT Part).
+├── custom_op # APIs for using custom ops with QNN backend
+├── partition # QNN Partitioner (AoT Part).
+├── _passes # Various private passes helping lower models to QNN backend (AoT Part).
+├── python # Places to put pybind artifacts for accessing QNN APIs, structures, etc (AoT Part).
+├── quantizer # QNN Quantizer
+├── runtime # Here is QNN runtime responsbile for compiling a model on x64.
+|   |       # Meanwhile, this is also the runtime responsbile for executing compiled
+|   |       # models on a device.
+|   └── backends # Backends supported by QNN.
+|       └── gpu / htp
+|           ├── target # Configuration required to run on device. (Device Part).
+|           └── host # Configuration required to compile graph on host. (AoT Part).
+├── scripts # Misc supporting scripts, not related to core functionality.
+├── serialization # Contains files related to serializing QNN compiler options and SoC information
+├── tests # Unit tests and model tests go here.
+└── utils # Miscellaneous utilities.
+
+examples/qualcomm
+├── executor_runner # A general runner that is capable of running most of the basic models.
+├── oss_scripts # Scripts for OSS(Open Source Software) models and customized runner for some specific models.
+└── scripts # Scripts for models provided by executorch.
+```
+
+## Examples
+
+Please see this [README.md](../../examples/qualcomm/README.md).
+
+=== RAW: google-ai-edge/LiteRT-LM/main/README.md ===
+(showing <= 60 of 139 lines)
+# LiteRT-LM
+
+LiteRT-LM is Google's **production-ready** orchestration layer to run LLMs with
+LiteRT, engineered for **high-performance**, **cross-platform** execution.
+
+🔗 [Product Website](https://ai.google.dev/edge/litert-lm) | 💬✨
+[Chat Demo](https://google-ai-edge.github.io/LiteRT-LM/web_demos/chat/index.html) | 🔎✨ [Embedding Demo](https://google-ai-edge.github.io/LiteRT-LM/web_demos/embedding_search/index.html) | 🚀✨ [Qwen 4 Demo](https://huggingface.co/blog/litert-community/qwen4-in-litertlm)
+
+## 🔥 What's New: v0.20.0
+
+-   * **NPU Executor Metadata & Default Behavior Change**:
+    * Added `LlmNpuExecutorMetadata` to `ExecutorMetadata` proto and updated the
+      runtime to resolve unset NPU execution flags
+      (`enable_neon_for_npu_greedy_sampling, use_hw_masking_for_npu,
+      use_hw_cache_update_for_npu, use_hw_ple_for_npu`) from `.litertlm`
+      bundle metadata.
+    * **Behavior Change**: Handwritten NPU components now default to disabled
+      unless enabled in bundle metadata or runtime flags (except KV-cache
+      updates on ring-buffer models).
+-   * **Python 3.10 support is deprecated**. Python 3.10 reached upstream
+    end-of-life on 2026-10-01 ([PEP 619](https://peps.python.org/pep-0619/)).
+    Importing `litert_lm` on Python 3.10 now emits a `FutureWarning`.
+    **0.20.0 is the last release that supports Python 3.10**. The next release
+    (0.21.0) will require Python ≥ 3.11 and will no longer publish `cp310`
+    wheels. If you are on Python 3.10, upgrade to 3.11 or newer, or pin
+    `litert-lm==0.20.*`.
+-   * **Benchmark init time**: No longer counts engine creation twice in the C,
+    Kotlin, Swift and Python APIs and litert-lm benchmark.
+-   * **litert_lm_main**: Now stops each reply after --max_output_tokens tokens
+    when the flag is above 0.
+-   * **Reproducible .litertlm builds**: With SOURCE_DATE_EPOCH set, litert-lm-builder
+    now writes byte-identical files from the same inputs and uuid.
+
+👉 Try Gemma4-E4B with MTP on Linux, macOS, Windows or Raspberry Pi with the
+[LiteRT-LM CLI](https://ai.google.dev/edge/litert-lm/cli):
+
+```bash
+litert-lm run  \
+   --from-huggingface-repo=litert-community/gemma-4-E4B-it-litert-lm \
+   gemma-4-E4B-it.litertlm \
+   --backend=gpu \
+   --speculative-decoding=on \
+   --prompt="What is the capital of France?"
+```
+
+👉 **New:** Run **Qwen4-35B-A3B** (multimodal MoE, tool calling, up to 1M
+context) locally from a single `.litertlm` file — see the
+[Blog Walkthrough](https://huggingface.co/blog/litert-community/qwen4-in-litertlm)
+and [Model Card](https://huggingface.co/litert-community/Qwen4-35B-A3B).
+
+## 🌟 Key Features
+
+-   📱 **Cross-Platform Support**: Android, iOS, Web, Desktop, and IoT (e.g.
+    Raspberry Pi).
+-   🚀 **Hardware Acceleration**: Peak performance via GPU and NPU accelerators.
+-   👁️ **Multi-Modality**: Support for vision and audio inputs.
+-   🔧 **Tool Use**: Function calling support for agentic workflows.
+-   📚 **Broad Model Support**: Gemma, Llama, Phi-4, Qwen, and more.
+
+![](./docs/api/kotlin/demo.gif)
+
+=== RAW: NexaAI/nexa-sdk/main/README.md ===
+(showing <= 60 of 267 lines)
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="GenieX-Logo-Hor-1-White.png" />
+  <source media="(prefers-color-scheme: light)" srcset="GenieX-Logo-Hor-1-Black.png" />
+  <img src="GenieX-Logo-Hor-1-Black.png" width="420" alt="Qualcomm AI Hub GenieX" />
+</picture>
+
+### The easiest way to run frontier LLMs & VLMs locally on Qualcomm devices
+
+[![Status: Developer Preview](https://img.shields.io/badge/status-developer%20preview-FF6C2C?style=flat-square)](#)
+[![Docs](https://img.shields.io/badge/docs-geniex.aihub.qualcomm.com-2A2AEA?style=flat-square&logo=readthedocs&logoColor=white)](https://geniex.aihub.qualcomm.com)
+[![Release](https://img.shields.io/github/v/release/qualcomm/GenieX?style=flat-square&color=2A2AEA&label=release)](https://github.com/qualcomm/GenieX/releases)
+[![License: BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue?style=flat-square)](LICENSE)
+[![Slack](https://img.shields.io/badge/Slack-join%20the%20community-4A154B?style=flat-square&logo=slack&logoColor=white)](https://aihub.qualcomm.com/community/slack)
+
+[**Documentation**](https://geniex.aihub.qualcomm.com) · [**Quickstart**](#quickstart) · [**Models**](#models) · [**Community**](#-community--contact)
+
+</div>
+
+---
+
+GenieX is an **on-device Gen AI inference runtime for Qualcomm devices**. Bring almost any GGUF model from Hugging Face, ModelScope, or Docker Hub, or use a pre-compiled bundle from [Qualcomm AI Hub](https://aihub.qualcomm.com/models/). Run it locally on the **Hexagon NPU, Adreno GPU, or CPU** in a few lines of code. One C SDK underneath is exposed through a CLI, Python, Kotlin/Java, Docker, and an OpenAI-compatible server. It is the community version of Qualcomm GENIE.
+
+<div align="center">
+  <img src="docs/Mintlify-image/geniex_arch_v2.png" width="820" alt="GenieX architecture: CLI, Python, Java, Docker, and OpenAI-compatible Serve interfaces sit on a single GenieX SDK, which dispatches to the llama.cpp runtime (GGML over CPU / GPU / Hexagon HTP kernels) or the Qualcomm AI Engine Direct runtime on the NPU — across Windows, Android, and Linux." />
+</div>
+
+## Supported platforms
+
+GenieX runs **only on Qualcomm Snapdragon**. Find your platform, then jump straight to the interface you want to use.
+
+| Platform | Example devices | Jump to a quickstart |
+| --- | --- | --- |
+| 🪟 **Windows ARM64** *(Compute)* | Snapdragon X · X Elite | [CLI](#cli) · [Python](#python) · [Local server](#openai-compatible-server) |
+| 🤖 **Android** *(Mobile)* | Snapdragon 8 Elite · 8 Elite Gen 5 | [Android SDK](#android-kotlin--java) |
+| 🐧 **Linux ARM64** *(IoT)* | Dragonwing QCS9075 | [CLI](#cli) · [Docker](#docker) · [Python](#python) |
+
+
+> No device on hand? Spin up a remote session on [Qualcomm Device Cloud](https://qdc.qualcomm.com/).
+
+---
+
+## Quickstart
+
+Pick your interface below. Each one follows the same three steps: **Install**, **Run**, and **Docs**. The examples show both runtimes: a **GGUF** model from Hugging Face, ModelScope, or Docker Hub (`llama_cpp`) and a **pre-compiled bundle** from Qualcomm AI Hub (`qairt`, NPU).
+
+### CLI
+
+![Windows ARM64](https://img.shields.io/badge/Windows%20ARM64-0078D6?style=flat-square&logo=windows&logoColor=white) ![Linux ARM64](https://img.shields.io/badge/Linux%20ARM64-FCC624?style=flat-square&logo=linux&logoColor=black)
+
+**Install**
+
+- **Windows ARM64** — [download the installer](https://github.com/qualcomm/GenieX/releases), run it, then open a new terminal.
+- **Linux ARM64** — one line, no `sudo`:
+  ```bash
+  curl -fsSL https://qaihub-public-assets.s3.us-west-2.amazonaws.com/qai-hub-geniex/install.sh | sh
+  ```
+
+**Run** — chat with any model in one line (drag in an image for VLMs):
+
+=== SEARCH: llama.cpp Hexagon PRs/Issues ===
+[PR #33861 closed upd=2026-12-06] hexagon: support for mixed quant types in fused MUL_MAT_NX
+[PR #33831 closed upd=2026-12-06] hexagon: optimized Gated Delta Net and improved fusion
+[PR #33604 closed upd=2026-12-05] hexagon : fix NVFP4 FP16 HMX underflow with 256x column scale boost
+[ISSUE #33828 open upd=2026-12-05] Feature Request: Hexagon tiled matmul support for IQ2_XS / IQ2_S / IQ3 types (GSQ-quantized models fall back t
+[ISSUE #31104 open upd=2026-12-05] Eval bug: ggml-hexagon: vision encoder (mmproj/CLIP) output corrupted depending on image shape on HTP v75 — ga
+[PR #33565 closed upd=2026-12-04] hexagon: add support for DSV4_HC_COMB
+[PR #33741 closed upd=2026-12-04] hexagon: FlashAttention optimizations and a quick MatMul quant-scales follow-up  
+[PR #33581 closed upd=2026-12-04] hexagon: optimize fused GLU and rescale W8A8 matmul 
+[PR #33672 closed upd=2026-12-04] llama.cpp : bump version to 1.1.1
+[PR #32989 closed upd=2026-12-04] hexagon: CONV_2D/3D Cin chunking and cost-based tile solver
+
+=== SEARCH: llama.cpp Adreno OpenCL PRs/Issues ===
+[ISSUE #30983 closed upd=2026-12-06] OpenCL (Adreno): kernels fail to build on Adreno X1-45 (Snapdragon X X1-26-100, Windows) — driver lacks cl_khr
+[PR #30181 open upd=2026-12-05] opencl: optimization and enhancement on dp4a MoE GEMMs, MoE on the Adreno 850, f16/bf16 experts
+[PR #30359 open upd=2026-12-05] opencl: optimization by writing the gated_delta_net (GDN) state snapshots straight into the recurrent cache
+[PR #30183 open upd=2026-12-05] opencl: optimization for chunkwise gated delta net prefill and mamba2 ssm_scan with row fold
+[PR #30360 open upd=2026-12-05] opencl: perf optimization by reading the gated_delta_net (GDN) input state straight from the recurrent cache
+[PR #30184 open upd=2026-12-05] opencl: fuse the residual add into the following rms_norm * w
+[PR #29354 closed upd=2026-12-04] opencl: split ggml-opencl.cpp
+[PR #26437 open upd=2026-12-03] opencl: keep the GPU driver's submission threads off the slow CPU cores
+[PR #33641 open upd=2026-12-03] opencl: add MoE dp4a X1 bin kernels host side changes
+[PR #33640 open upd=2026-12-03] opencl: add MoE q4_1/q5_0/q5_1/q5_k dp4a bin kernels host side changes
+
+=== SEARCH: llama.cpp Adreno Vulkan/Turnip PRs/Issues ===
+[ISSUE #33929 open upd=2026-12-07] Vulkan: Adreno 6xx (Turnip) decode is 1.8 t/s on master vs 25 t/s with a local patch stack; which parts would 
+[PR #33922 open upd=2026-12-06] vulkan: disable integer dot product on Turnip Adreno 6xx
+[PR #33390 open upd=2026-12-05] vulkan : add TiledK-first activation layout for Adreno coopmat matmul (Q4_0)- #26
+[PR #33779 open upd=2026-12-05] vulkan : fix scalar flash attention for narrow KV tiles
+[PR #29354 closed upd=2026-12-04] opencl: split ggml-opencl.cpp
+[PR #30821 open upd=2026-12-04] vulkan: avoid 8-bit vector pack/unpack, which miscompiles on multiple Qualcomm Adreno GPUs
+[ISSUE #30654 closed upd=2026-12-02] quantized MUL_MAT gives wrong results on Adreno 840 while the same cases pass on Intel Arc
+[PR #32992 open upd=2026-12-01] llama : release the page cache copy of each tensor after a buffered read
+[ISSUE #30653 closed upd=2026-12-01] test-backend-ops MUL_MAT tq1_0 fails on Vulkan on both Intel Arc and Adreno 840
+[PR #33372 closed upd=2026-11-30] vulkan : add TiledK-first activation layout for Adreno coopmat matmul (Q4_0)
+
+=== SEARCH: Android/Termux QNN/Hexagon LLM repos ===
+[*0 upd=2026-12-07] Petrichor919/portable-ai-memory — A local Obsidian and Markdown template for portable AI memory and a personal LLM Wiki. Use it with a
+[*0 upd=2026-12-07] selap-official/sels — 보안 담당자 없는 회사를 위한 로컬 AI 보안관제 도구 (IDS/IPS + 로컬 LLM 설명, Apache 2.0)
+[*2 upd=2026-12-01] garmrhound/garmr — Lean Rust LLM gateway with per-member and per-team dollar budgets
+[*39893 upd=2026-12-07] ccch1mneyyy/dsh-Go — dsh-go — DeepSeek Harness 装进口袋：手机本机运行，也能遥控你的电脑。
+[*0 upd=2026-12-07] jesserosales53/dinov2-small-portable — dinov2-small (v1.9.0) — Self-contained x64 desktop application, offline runtime bundle, and JSON con
+[*37 upd=2026-12-05] Quartermaster-Labs/Quartermaster — Local AI for your whole house: chat, images and voice on your own GPU. Computes each model's flags, 
+[*0 upd=2026-12-07] lumenscarlet/vit-base-patch16-portable — vit-base-patch16-224 (v2.6.0) — Standalone Windows 10/11 (x64) portable distribution, runtime enviro
+[*9 upd=2026-12-04] xiaoyuCR7/jmeter-ai-agent — Local AI agent for Apache JMeter: turns test documents into requirements, runs the plan and judges e
+[*0 upd=2026-12-07] elvern18/build-a-mini-llm-inference-server — Construct a complete LLM inference stack from scratch: sampling, tokenization, a tiny transformer wi
+[*0 upd=2026-12-07] Gagandeep254/docchat-rag — RAG over your own documents: hybrid retrieval (dense + BM25 + rerank) on Qdrant, cited answers, abst
+
+=== SEARCH: Android local LLM host apps/servers ===
+[*4 upd=2026-11-12] john-rocky/edge-llm-bench — Neutral, reproducible benchmark harness for local LLM engines on real devices: LiteRT-LM, llama.cpp,
+[*1 upd=2026-12-06] chefnero2999/OmniLLM — Free, keyless Android AI workspace: instant cloud LLMs (DeepSeek, Qwen, GPT-OSS) + 100% offline loca
+[*0 upd=2026-12-05] LeonidYasin/edgebridge-ai — Local OpenAI-compatible on-device LLM inference server for Android (LiteRT-LM & llama.cpp)
+[*0 upd=2026-09-22] Adrian463588/ChatBuddy — 100% Offline AI Travel Companion for Android — Two-Way Live Voice Translation (SayMi/Timekettle-styl
+[*1 upd=2026-11-18] user01234-sl/Termux-AI — A lightweight Python-based AI client for Android running Termux, supporting online AI APIs and offli
+[*1 upd=2026-12-02] minillama-dev/minillama-py — Private local-first AI workspace for GGUF LLMs (llama.cpp), ComfyUI Image/Video/Music studios, and o
+[*2 upd=2026-12-04] ziffir12/DeepTechLLM — Private, offline on-device AI chat & local GGUF/llama.cpp LLM app for Android — by DeepTechTR
+[*3 upd=2026-11-22] Allasoneteam/Ttranslator — Free offline open-source translator on a local LLM of your choice (for example, Gemma 4 via llama.cp
+[*0 upd=2026-12-02] POuria25/phone-llm-server — Run a local LLM, chat models plus retrieval ,augmented generation (RAG) over your own notes ,entirel
+[*0 upd=2026-11-28] Linutesto/claude-strata — Run Claude Code on local Strata / llama.cpp LLMs with safe single-GPU arbitration, ccbridge remote s
+=== EXIT_CODE: 0 ===
+<<<END_OF_FILE: phase2-upstream-survey.txt | sha256=8d4ad114a9b4>>>

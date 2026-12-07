@@ -1,0 +1,186 @@
+=== TIMESTAMP: 2026-12-07T15:57:49+05:30 ===
+=== PREV RUN TAIL (shootout2 stall check) ===
+0.01.415.907 I  - Press Return to return control to the AI.
+ - To return control without starting a new line, end your input with '/'.
+ - If you want to submit another line, end your input with '\'.
+0.01.415.909 I  - Not using system message. To change it, set a different value via -sys PROMPT
+0.01.415.910 I 
+user
+
+The capital of France isassistant
+
+The capital of France is Paris.
+
+> assistant
+
+Actually, the capital of France is Paris, and the capital
+> 
+8.45.881.243 I common_perf_print:    sampling time =      11.37 ms
+8.45.881.248 I common_perf_print:    samplers time =       5.98 ms /    39 tokens
+8.45.881.253 I common_perf_print:        load time =     969.48 ms
+8.45.881.257 I common_perf_print: prompt eval time =      44.77 ms /    15 tokens (    2.98 ms per token,   335.02 tokens per second)
+8.45.881.261 I common_perf_print:        eval time =     489.24 ms /    23 runs   (   21.27 ms per token,    47.01 tokens per second)
+8.45.881.263 I common_perf_print:       total time =  524467.18 ms /    38 tokens
+8.45.881.266 I common_perf_print: unaccounted time =  523921.79 ms /  99.9 %      (total - sampling - prompt eval - eval) / (total)
+8.45.881.267 I common_perf_print:    graphs reused =         23
+8.45.881.268 I common_perf_print:   graph reallocs =          0    /     0        (same size) / (changed size)
+Interrupted by user
+[TEMP post-htp-smoke] batt=34.4C shellB=34.2C skin=40.1C cpu0=48.7C gpu0=43.6C npu0=44.9C
+=== SMOKE 2: GPUOpenCL LIVE EXECUTION PROOF (llama-completion -n 24) ===
+[TEMP pre-ocl-smoke] batt=34.4C shellB=34.2C skin=40.1C cpu0=49.1C gpu0=43.6C npu0=44.9C
+0.00.039.045 I llama_completion: llama backend init
+0.00.039.054 I llama_completion: load the model and apply lora adapter, if any
+=== 1/7 SMOKE HTP0 (llama-completion -no-cnv -n 24) ===
+[TEMP pre-htp-smoke] batt=34.4C shellB=34.2C skin=40.1C cpu0=43.6C gpu0=41.6C npu0=42.2C
+0.00.026.390 I llama_completion: llama backend init
+0.00.026.398 I llama_completion: load the model and apply lora adapter, if any
+0.00.330.174 W common_get_device_memory_data_impl: device HTP0 did not report memory; --fit will not use it
+0.00.379.963 W common_fit_params: failed to fit params to free device memory: n_gpu_layers already set by user to 99, abort
+0.01.523.894 I cmn          init: llama threadpool init, n_threads = 4
+0.01.567.165 I 
+0.01.567.327 I system_info: n_threads = 4 (n_threads_batch = 4) / 8 | CPU : NEON = 1 | ARM_FMA = 1 | FP16_VA = 1 | MATMUL_INT8 = 1 | DOTPROD = 1 | REPACK = 1 | 
+0.01.567.339 I 
+0.01.567.372 I sampler seed: 3842745881
+0.01.567.389 I sampler params: 
+	repeat_last_n = 64, repeat_penalty = 1.000, frequency_penalty = 0.000, presence_penalty = 0.000
+	dry_multiplier = 0.000, dry_base = 1.750, dry_allowed_length = 2, dry_penalty_last_n = 64
+	top_k = 40, top_p = 0.950, min_p = 0.050, xtc_probability = 0.000, xtc_threshold = 0.100, typical_p = 1.000, top_n_sigma = -1.000, temp = 0.800
+	mirostat = 0, mirostat_lr = 0.100, mirostat_ent = 5.000, adaptive_target = -1.000, adaptive_decay = 0.900
+0.01.567.396 I sampler chain: logits -> ?penalties -> ?dry -> ?top-n-sigma -> top-k -> ?typical -> top-p -> min-p -> ?xtc -> temp-ext -> dist 
+0.01.567.397 I generate: n_ctx = 1024, n_batch = 2048, n_predict = 24, n_keep = 1
+0.01.567.397 I 
+The capital of France is...?
+Answer: Paris
+
+The capital of France is Paris.
+The capital of France is Paris.
+The capital of France
+
+0.02.181.020 I common_perf_print:    sampling time =      10.07 ms
+0.02.181.035 I common_perf_print:    samplers time =       5.55 ms /    30 tokens
+0.02.181.042 I common_perf_print:        load time =    1140.78 ms
+0.02.181.062 I common_perf_print: prompt eval time =      42.61 ms /     6 tokens (    7.10 ms per token,   140.82 tokens per second)
+0.02.181.067 I common_perf_print:        eval time =     559.35 ms /    23 runs   (   24.32 ms per token,    41.12 tokens per second)
+0.02.181.082 I common_perf_print:       total time =     613.87 ms /    29 tokens
+0.02.181.087 I common_perf_print: unaccounted time =       1.84 ms /   0.3 %      (total - sampling - prompt eval - eval) / (total)
+0.02.181.088 I common_perf_print:    graphs reused =         22
+0.02.181.092 I common_perf_print:   graph reallocs =          0    /     0        (same size) / (changed size)
+[TEMP post-htp-smoke] batt=34.5C shellB=34.4C skin=40.1C cpu0=47.5C gpu0=44.8C npu0=47.3C
+=== 2/7 SMOKE GPUOpenCL (llama-completion -no-cnv -n 24) ===
+[TEMP pre-ocl-smoke] batt=34.5C shellB=34.4C skin=40.1C cpu0=47.5C gpu0=44.4C npu0=46.5C
+0.00.037.140 I llama_completion: llama backend init
+0.00.037.147 I llama_completion: load the model and apply lora adapter, if any
+0.28.431.025 I cmn          init: llama threadpool init, n_threads = 4
+0.28.566.464 I 
+0.28.566.571 I system_info: n_threads = 4 (n_threads_batch = 4) / 8 | CPU : NEON = 1 | ARM_FMA = 1 | FP16_VA = 1 | MATMUL_INT8 = 1 | DOTPROD = 1 | REPACK = 1 | 
+0.28.566.580 I 
+0.28.566.606 I sampler seed: 1553126089
+0.28.566.618 I sampler params: 
+	repeat_last_n = 64, repeat_penalty = 1.000, frequency_penalty = 0.000, presence_penalty = 0.000
+	dry_multiplier = 0.000, dry_base = 1.750, dry_allowed_length = 2, dry_penalty_last_n = 64
+	top_k = 40, top_p = 0.950, min_p = 0.050, xtc_probability = 0.000, xtc_threshold = 0.100, typical_p = 1.000, top_n_sigma = -1.000, temp = 0.800
+	mirostat = 0, mirostat_lr = 0.100, mirostat_ent = 5.000, adaptive_target = -1.000, adaptive_decay = 0.900
+0.28.566.623 I sampler chain: logits -> ?penalties -> ?dry -> ?top-n-sigma -> top-k -> ?typical -> top-p -> min-p -> ?xtc -> temp-ext -> dist 
+0.28.566.624 I generate: n_ctx = 1024, n_batch = 2048, n_predict = 24, n_keep = 1
+0.28.566.624 I 
+The capital of France is Paris, which is located in the department of the same name. This city is known for its beautiful architecture, art,
+
+0.29.507.978 I common_perf_print:    sampling time =       4.39 ms
+0.29.507.987 I common_perf_print:    samplers time =       2.13 ms /    30 tokens
+0.29.507.988 I common_perf_print:        load time =   28185.48 ms
+0.29.507.989 I common_perf_print: prompt eval time =     116.30 ms /     6 tokens (   19.38 ms per token,    51.59 tokens per second)
+0.29.507.990 I common_perf_print:        eval time =     819.36 ms /    23 runs   (   35.62 ms per token,    28.07 tokens per second)
+0.29.507.991 I common_perf_print:       total time =     941.53 ms /    29 tokens
+0.29.507.992 I common_perf_print: unaccounted time =       1.47 ms /   0.2 %      (total - sampling - prompt eval - eval) / (total)
+0.29.507.992 I common_perf_print:    graphs reused =         22
+0.29.507.993 I common_perf_print:   graph reallocs =          0    /     0        (same size) / (changed size)
+[TEMP post-ocl-smoke] batt=34.5C shellB=34.3C skin=44.4C cpu0=63.2C gpu0=55.3C npu0=55.6C
+=== 3/7 BENCH CPU (t=4,6) ===
+[TEMP pre-cpu] batt=34.4C shellB=35.2C skin=43.0C cpu0=51.8C gpu0=47.9C npu0=48.1C
+ggml_opencl: selected platform: 'QUALCOMM Snapdragon(TM)'
+
+ggml_opencl: device: 'QUALCOMM Adreno(TM) 750 (OpenCL 3.0 Adreno(TM) 750)'
+ggml_opencl: default device: 'QUALCOMM Adreno(TM) 750 (OpenCL 3.0 Adreno(TM) 750)'
+ggml-hex: Loading driver libcdsprpc.so
+ggml-hex: Hexagon backend (experimental) : allocating new registry : ndev 1
+ggml-hex: Hexagon Arch version v75, DMA64 disabled
+ggml-hex: device 0: HTP0 (phys=0, virt=0, domain=cdsp:3)
+| model                          |       size |     params | backend    | ngl | threads |  fa | dev          |         lm |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | ------: | --: | ------------ | ---------: | --------------: | -------------------: |
+| llama 1B Q4_0                  | 729.75 MiB |     1.24 B | OpenCL,HTP |   0 |       4 |   1 | none         |       none |           pp512 |        152.07 ± 1.07 |
+| llama 1B Q4_0                  | 729.75 MiB |     1.24 B | OpenCL,HTP |   0 |       4 |   1 | none         |       none |           tg128 |         34.16 ± 0.82 |
+| llama 1B Q4_0                  | 729.75 MiB |     1.24 B | OpenCL,HTP |   0 |       6 |   1 | none         |       none |           pp512 |        116.36 ± 4.80 |
+| llama 1B Q4_0                  | 729.75 MiB |     1.24 B | OpenCL,HTP |   0 |       6 |   1 | none         |       none |           tg128 |        33.59 ± 27.47 |
+
+build: 6606b17dd (13043)
+[TEMP post-cpu] batt=35.5C shellB=36.3C skin=52.4C cpu0=80.5C gpu0=68.5C npu0=71.0C
+=== 4/7 BENCH GPUOpenCL (Adreno 750) ===
+[TEMP pre-ocl] batt=35.7C shellB=40.1C skin=48.0C cpu0=51.4C gpu0=48.3C npu0=48.9C
+ggml_opencl: selected platform: 'QUALCOMM Snapdragon(TM)'
+
+ggml_opencl: device: 'QUALCOMM Adreno(TM) 750 (OpenCL 3.0 Adreno(TM) 750)'
+ggml_opencl: default device: 'QUALCOMM Adreno(TM) 750 (OpenCL 3.0 Adreno(TM) 750)'
+ggml-hex: Loading driver libcdsprpc.so
+ggml-hex: Hexagon backend (experimental) : allocating new registry : ndev 1
+ggml-hex: Hexagon Arch version v75, DMA64 disabled
+ggml-hex: device 0: HTP0 (phys=0, virt=0, domain=cdsp:3)
+| model                          |       size |     params | backend    | ngl | threads |  fa | dev          |         lm |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | ------: | --: | ------------ | ---------: | --------------: | -------------------: |
+| llama 1B Q4_0                  | 729.75 MiB |     1.24 B | OpenCL,HTP |  99 |       4 |   1 | GPUOpenCL    |       none |           pp512 |        414.22 ± 3.05 |
+| llama 1B Q4_0                  | 729.75 MiB |     1.24 B | OpenCL,HTP |  99 |       4 |   1 | GPUOpenCL    |       none |           tg128 |         16.82 ± 0.06 |
+
+build: 6606b17dd (13043)
+[TEMP post-ocl] batt=36.0C shellB=38.6C skin=51.6C cpu0=66.4C gpu0=60.3C npu0=61.5C
+=== 5/7 BENCH HTP0 low_power_saver + OPPOLL=0 ===
+[TEMP pre-htp-lps] batt=36.1C shellB=40.4C skin=47.0C cpu0=47.5C gpu0=46.3C npu0=47.3C
+ggml_opencl: selected platform: 'QUALCOMM Snapdragon(TM)'
+
+ggml_opencl: device: 'QUALCOMM Adreno(TM) 750 (OpenCL 3.0 Adreno(TM) 750)'
+ggml_opencl: default device: 'QUALCOMM Adreno(TM) 750 (OpenCL 3.0 Adreno(TM) 750)'
+ggml-hex: Loading driver libcdsprpc.so
+ggml-hex: Hexagon backend (experimental) : allocating new registry : ndev 1
+ggml-hex: Hexagon Arch version v75, DMA64 disabled
+ggml-hex: device 0: HTP0 (phys=0, virt=0, domain=cdsp:3)
+| model                          |       size |     params | backend    | ngl | threads |  fa | dev          |         lm |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | ------: | --: | ------------ | ---------: | --------------: | -------------------: |
+| llama 1B Q4_0                  | 729.75 MiB |     1.24 B | OpenCL,HTP |  99 |       4 |   1 | HTP0         |       none |           pp512 |      1947.14 ± 52.37 |
+| llama 1B Q4_0                  | 729.75 MiB |     1.24 B | OpenCL,HTP |  99 |       4 |   1 | HTP0         |       none |           tg128 |         23.20 ± 0.54 |
+
+build: 6606b17dd (13043)
+[TEMP post-htp-lps] batt=36.3C shellB=39.4C skin=45.6C cpu0=52.2C gpu0=49.8C npu0=51.7C
+=== 6/7 BENCH HTP0 balanced + OPPOLL=0 ===
+[TEMP pre-htp-bal] batt=36.4C shellB=38.5C skin=44.5C cpu0=50.3C gpu0=47.1C npu0=47.3C
+ggml_opencl: selected platform: 'QUALCOMM Snapdragon(TM)'
+
+ggml_opencl: device: 'QUALCOMM Adreno(TM) 750 (OpenCL 3.0 Adreno(TM) 750)'
+ggml_opencl: default device: 'QUALCOMM Adreno(TM) 750 (OpenCL 3.0 Adreno(TM) 750)'
+ggml-hex: Loading driver libcdsprpc.so
+ggml-hex: Hexagon backend (experimental) : allocating new registry : ndev 1
+ggml-hex: Hexagon Arch version v75, DMA64 disabled
+ggml-hex: device 0: HTP0 (phys=0, virt=0, domain=cdsp:3)
+| model                          |       size |     params | backend    | ngl | threads |  fa | dev          |         lm |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | ------: | --: | ------------ | ---------: | --------------: | -------------------: |
+| llama 1B Q4_0                  | 729.75 MiB |     1.24 B | OpenCL,HTP |  99 |       4 |   1 | HTP0         |       none |           pp512 |      5297.47 ± 17.00 |
+| llama 1B Q4_0                  | 729.75 MiB |     1.24 B | OpenCL,HTP |  99 |       4 |   1 | HTP0         |       none |           tg128 |         46.38 ± 0.42 |
+
+build: 6606b17dd (13043)
+[TEMP post-htp-bal] batt=36.5C shellB=38.8C skin=46.2C cpu0=62.0C gpu0=58.4C npu0=62.7C
+=== 7/7 BENCH HTP0 burst + default OPPOLL ===
+[TEMP pre-htp-burst] batt=36.6C shellB=39.1C skin=44.8C cpu0=49.9C gpu0=46.7C npu0=47.3C
+ggml_opencl: selected platform: 'QUALCOMM Snapdragon(TM)'
+
+ggml_opencl: device: 'QUALCOMM Adreno(TM) 750 (OpenCL 3.0 Adreno(TM) 750)'
+ggml_opencl: default device: 'QUALCOMM Adreno(TM) 750 (OpenCL 3.0 Adreno(TM) 750)'
+ggml-hex: Loading driver libcdsprpc.so
+ggml-hex: Hexagon backend (experimental) : allocating new registry : ndev 1
+ggml-hex: Hexagon Arch version v75, DMA64 disabled
+ggml-hex: device 0: HTP0 (phys=0, virt=0, domain=cdsp:3)
+| model                          |       size |     params | backend    | ngl | threads |  fa | dev          |         lm |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | ------: | --: | ------------ | ---------: | --------------: | -------------------: |
+| llama 1B Q4_0                  | 729.75 MiB |     1.24 B | OpenCL,HTP |  99 |       4 |   1 | HTP0         |       none |           pp512 |      6333.55 ± 24.98 |
+| llama 1B Q4_0                  | 729.75 MiB |     1.24 B | OpenCL,HTP |  99 |       4 |   1 | HTP0         |       none |           tg128 |         51.83 ± 0.35 |
+
+build: 6606b17dd (13043)
+[TEMP post-htp-burst] batt=36.7C shellB=38.7C skin=47.7C cpu0=73.8C gpu0=66.2C npu0=72.6C
+=== EXIT_CODE: 0 ===
+<<<END_OF_FILE: phase2-backend-shootout3.txt | sha256=6dc778d684b9>>>

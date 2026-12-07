@@ -15,3 +15,7 @@ reports/raw/
 benchmarks/bin/
 
 .cache/
+*.tar.gz
+benchmarks/llama-*/
+benchmarks/cl-cache/
+reports/*.log

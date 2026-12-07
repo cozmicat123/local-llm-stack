@@ -1,0 +1,442 @@
+=== TIMESTAMP: 2026-12-07T15:39:11+05:30 ===
+=== GITIGNORE ===
+.env
+*.env
+*token*
+*secret*
+models/
+*.gguf
+*.bin
+*.dlc
+*.onnx
+*.tflite
+*.so
+*.zip
+repos/
+reports/raw/
+benchmarks/bin/
+
+.cache/
+=== FETCH SNAPDRAGON README (lines 181-452) ===
+llama_perf_context_print:       total time =    9454.92 ms /   486 tokens
+llama_perf_context_print:    graphs reused =        473
+llama_memory_breakdown_print: | memory breakdown [MiB] | total   free    self   model   context   compute    unaccounted |
+llama_memory_breakdown_print: |   - HTP0 (Hexagon)     |  2048 = 2048 + (   0 =     0 +       0 +       0) +           0 |
+llama_memory_breakdown_print: |   - Host               |                  439 =   225 +     136 +      77                |
+```
+
+Op test for MUL_MAT:
+
+```
+~/src/llama.cpp$ ./scripts/snapdragon/run.py --target adb --devices HTP0:0 -- test-backend-ops -b HTP0:0 -o MUL_MAT
+...
+Backend 2/3: HTP0:0
+Device description: Hexagon
+Device memory: 2048 MB (2048 MB free)
+MUL_MAT(type_a=q4_0,type_b=f32,m=16,n=1,k=256,bs=[1,1],nr=[1,1],per=[0,1,2,3],v=0,o=1): OK
+MUL_MAT(type_a=q4_0,type_b=f32,m=16,n=2,k=256,bs=[1,1],nr=[1,1],per=[0,1,2,3],v=0,o=1): OK
+MUL_MAT(type_a=q4_0,type_b=f32,m=16,n=3,k=256,bs=[1,1],nr=[1,1],per=[0,1,2,3],v=0,o=1): OK
+```
+
+Llama benchmark:
+
+```
+~/src/llama.cpp$ ./scripts/snapdragon/run.py --target adb --devices HTP0 -- llama-bench -p 128 -n 64 -m Llama-3.2-1B-Instruct-Q4_0.gguf
+...
+ggml-hex: Hexagon backend (experimental) : allocating new registry : ndev 1
+ggml-hex: Hexagon Arch version v79
+ggml-hex: allocating new session: HTP0
+ggml-hex: new session: HTP0 : session-id 0 domain-id 3 uri file:///libggml-htp-v79.so?htp_iface_skel_handle_invoke&_modver=1.0&_dom=cdsp&_session=0 handle 0xb400007d4b231090
+| model          |       size | params | backend    | ngl | threads | n_batch | mmap |  test |           t/s |
+| ---------------| ---------: | -----: | ---------- | --: | ------: | ------: | ---: | ----: | ------------: |
+| llama 1B Q4_0  | 729.75 MiB | 1.24 B | HTP        |  99 |       4 |     128 |    0 | pp128 | 169.42 ± 1.75 |
+| llama 1B Q4_0  | 729.75 MiB | 1.24 B | HTP        |  99 |       4 |     128 |    0 |  tg64 |  51.54 ± 1.13 |
+```
+
+## Multi-Device Execution Modes
+
+The Hexagon backend supports multiple execution and partitioning modes to accommodate different model sizes, memory
+constraints, and single- or multi-NPU hardware topologies:
+
+### 1. Single-Device Mode with Dynamic Buffer Mapping
+
+Runs the model on a single NPU session (e.g. `HTP0` or `HTP0:0`).
+
+A single NPU session provides ~3.5GB of available virtual address space. For models larger than 3.5GB, the backend
+automatically maps and unmaps weight buffers during graph execution. This allows large models to run on a single NPU
+without manual configuration:
+
+```bash
+./scripts/snapdragon/run.py --target adb --devices HTP0:0 -- \
+    llama-cli -m models/Llama-3.2-3B-Instruct-Q4_0.gguf -ngl 99 -p "Hello"
+```
+
+### 2. Layer-Split Mode across Virtual Sessions (`HTP0,HTP1,...` or `HTP0:0,HTP0:1,...`)
+
+Partitions model layers at load time across multiple virtual sessions hosted on a single physical NPU.
+
+Each virtual session acts as an independent backend device from llama.cpp's perspective (similar to multiple GPUs).
+Because layers are permanently distributed across sessions, each session's allocated weights remain within its private 3.5GB
+address space window, eliminating runtime buffer re-mapping overhead.
+
+Here is an example of running the GPT-OSS-20B model on a Snapdragon device using 4 virtual sessions on a single NPU:
+
+```bash
+./scripts/snapdragon/run.py --target adb \
+    --devices HTP0:0,HTP0:1,HTP0:2,HTP0:3 -- \
+    llama-cli --load-mode none -m /data/local/tmp/gguf/gpt-oss-20b-Q4_0.gguf -t 4 \
+    --ctx-size 8192 --batch-size 128 -ctk q8_0 -ctv q8_0 -fa on -ngl 99 -no-cnv -f surfing.txt
+```
+
+Log output snippet:
+
+```
+...
+llama_model_loader: - type  f32:  289 tensors
+llama_model_loader: - type q4_0:   96 tensors
+llama_model_loader: - type q8_0:    2 tensors
+llama_model_loader: - type mxfp4:  72 tensors
+...
+load_tensors: offloaded 25/25 layers to GPU
+load_tensors:          CPU model buffer size =  1182.09 MiB
+load_tensors:       HTP0:1 model buffer size =  2512.58 MiB
+load_tensors:       HTP0:3 model buffer size =  2093.83 MiB
+load_tensors:       HTP0:0 model buffer size =  2931.34 MiB
+load_tensors:       HTP0:2 model buffer size =  2512.58 MiB
+...
+llama_perf_context_print: prompt eval time =    3843.67 ms /   197 tokens ( 19.51 ms per token, 51.25 tokens per second)
+llama_perf_context_print:        eval time =    1686.13 ms /    31 runs   ( 54.39 ms per token, 18.39 tokens per second)
+llama_perf_context_print:       total time =    6266.30 ms /   228 tokens
+llama_memory_breakdown_print: | memory breakdown [MiB] | total   free    self   model   context   compute    unaccounted |
+llama_memory_breakdown_print: |   - HTP0:0 (Hexagon)   |  2048 = 2048 + (   0 =     0 +       0 +       0) +           0 |
+llama_memory_breakdown_print: |   - HTP0:1 (Hexagon)   |  2048 = 2048 + (   0 =     0 +       0 +       0) +           0 |
+llama_memory_breakdown_print: |   - HTP0:2 (Hexagon)   |  2048 = 2048 + (   0 =     0 +       0 +       0) +           0 |
+llama_memory_breakdown_print: |   - HTP0:3 (Hexagon)   |  2048 = 2048 + (   0 =     0 +       0 +       0) +           0 |
+llama_memory_breakdown_print: |   - Host               |                 1476 =  1208 +     105 +     162                |
+```
+
+### 3. Tensor-Split Mode across Physical Devices (`HTP0:0,HTP1:0,...`)
+
+Distributes model tensors across distinct physical NPU hardware cores using llama.cpp's tensor parallelism
+(`--split-mode tensor`).
+
+Tensors are partitioned across physical NPUs for parallel execution (proportions are distributed equally by default without
+needing an explicit `--tensor-split` option):
+
+```bash
+./scripts/snapdragon/run.py --target adb \
+    --devices HTP0:0,HTP1:0 -- \
+    llama-cli -m models/Llama-3.2-3B-Instruct-Q4_0.gguf --split-mode tensor -ngl 99 -p "Hello"
+```
+
+### 4. Row-Split Multi-Device Mode via Device Grouping (`HTP0[0-1]`)
+
+Groups multiple physical NPU cores into a single logical device using bracket notation (`HTP0[0-1]` or `HTP0[0,1]`).
+
+Unlike host-level tensor-splitting, row-splitting is executed entirely inside the Hexagon backend:
+
+```bash
+./scripts/snapdragon/run.py --target adb \
+    --devices 'HTP0[0-1]' -- \
+    llama-cli -m models/Llama-3.2-3B-Instruct-Q4_0.gguf -ngl 99 -p "Hello"
+```
+
+You can also combine row-splitting with layer-splitting across multiple grouped devices (e.g. `--devices 'HTP0[0-1],HTP1[2-3]'`
+on 4 physical NPUs, or `--devices 'HTP0[0-1:0],HTP1[0-1:1]'` on 2 physical NPUs using virtual sessions 0 and 1).
+
+## Numerical Precision and End-to-End Accuracy
+
+By default, the Hexagon backend is tuned for higher NPU throughput and lower memory bandwidth while preserving strong
+end-to-end accuracy across typical models. Specifically, batched matrix multiplications default to `W8A8` integer HMX
+(`--hex-mm-select 3`), which dynamically quantizes activations into 8-bit (`uint8` x `int8`) blocks with a 2048-element
+`K`-group scale (using HVX when `M <= 4`), and internal `FP32` activation tensors within each HTP subgraph are automatically
+lowered in-place to `FP16` (`--hex-oplower 1`).
+
+If a particular model or workload exhibits accuracy degradation (for example due to large activation outliers or `FP16` residual overflow),
+try stepping down to higher-precision configurations in the following order:
+
+| MMSEL | FWHT | OPLWR | Matmul          | Intermediates | Notes                                                                               |
+| :---: | :--: | :---: | --------------- | :-----------: | ----------------------------------------------------------------------------------- |
+|   3   |  1   |   1   | `W8A8` HMX      |    `FP16`     | Default; auto FWHT for `Q6_K`/`Q8_0`/`F8_E4M3`, maximum speed on lower-bit quants   |
+|   3   |  2   |   1   | `W8A8` HMX+FWHT |    `FP16`     | Force FWHT on all quant types; higher accuracy on models with activation outliers   |
+|   3   |  2   |   0   | `W8A8` HMX+FWHT |    `FP32`     | Avoids `FP16` activation/residual overflow while keeping `W8A8` HMX (higher DDR BW) |
+|   2   |  -   |   1   | `FP16` HMX      |    `FP16`     | Higher matmul precision without `W8A8` quantization                                 |
+|   2   |  -   |   0   | `FP16` HMX      |    `FP32`     | Maximum HMX precision (`FP16` HMX + `FP32` intermediates)                           |
+
+Notes:
+- `MMSEL`: `GGML_HEXAGON_MM_SELECT` (`--hex-mm-select` in `run.py`); see `GGML_HEXAGON_MM_SELECT` below for `W8A8` integer HMX mode details
+- `FWHT`: `GGML_HEXAGON_MM_FWHT` (`--hex-mm-fwht` in `run.py`)
+- `OPLWR`: `GGML_HEXAGON_OPLOWER` (`--hex-oplower` in `run.py`)
+- Under `MMSEL=3`, projections tagged with `GGML_PREC_F32` automatically use `FP16` HMX.
+
+## Environment variables
+
+- `GGML_HEXAGON_DEVICES` (default: not set, defaults to HTP0 session)
+  Controls which NPU devices and sessions to allocate. Configurable via `--devices` in `run.py`:
+  - `N` (single integer): Allocates `N` virtual sessions named `HTP0`, `HTP1`, ..., `HTP<N-1>` on physical NPU 0.
+  - `HTP<phys>:<virt>,...`: Comma-separated list of individual devices specifying physical and virtual index:
+    - `HTP0:0,HTP0:1`: Two virtual sessions on physical NPU 0 (layer-split on single NPU).
+    - `HTP0:0,HTP1:0`: One session on physical NPU 0 and one on physical NPU 1 (tensor-split across physical cores).
+  - `HTP<name>[<phys_spec>]`: Device grouping syntax for row-split multi-device execution:
+    - `HTP0[0-1]`: A single logical device `HTP0` that groups physical cores 0 and 1.
+    - `HTP0[0-1],HTP1[2-3]`: Two layer-split devices across 4 physical NPUs (cores 0-1 and 2-3).
+    - `HTP0[0-1:0],HTP1[0-1:1]`: Two layer-split devices across 2 physical NPUs using virtual sessions 0 and 1.
+
+- `GGML_HEXAGON_NDEV` (deprecated)
+  Replaced by `GGML_HEXAGON_DEVICES`. Controls the number of virtual sessions to allocate on physical NPU `0`.
+  Allocates sessions named `HTP0`, `HTP1`, etc.
+
+- `GGML_HEXAGON_NHVX=0`
+  Controls the number of HVX hardware threads to use. The default is all (actual number varies depending on the hardware version).
+
+- `GGML_HEXAGON_VTCM_SIZE=0`
+  Overrides the VTCM size used by each session. Accepts `K`, `M` and `G` suffixes; a plain number is in MB.
+  The default (0) uses the size the hardware reports. Values above the hardware size will fail to start the session.
+
+- `GGML_HEXAGON_HOSTBUF=0` (default: 1, enabled)
+  Controls host buffer (`HTP*-HOST`) allocation in shared FastRPC memory to avoid host-device tensor copies.
+  CPU-assigned weights (input embeddings like `token_embd` and `per_layer_token_embd`, and tensors overridden with `-ot ...=CPU`)
+  are placed in host buffers as well. On older drivers/FW, large models can run out of IOVA space when these are mapped.
+  Pass `--no-host` to keep CPU-assigned weights in regular CPU memory (`-ot ...=CPU` alone is not sufficient).
+
+- `GGML_HEXAGON_DMA64=0` (default: enabled on v81+)
+  Disables 64-bit DMA for model weights. Set to `1` to enable it explicitly on a supported architecture.
+
+- `GGML_HEXAGON_POWER_MODE=default`
+  Controls the DCVS/HMX power mode requested from the HTP DSP for the session. Modes are listed
+  from lowest to highest power. All modes except `burst` leave DCVS enabled and keep the HTP awake.
+
+  - `low_power_saver`
+  - `power_saver`
+  - `high_power_saver`
+  - `low_balanced`
+  - `balanced`
+  - `high_performance`
+  - `sustained_high_performance`
+  - `burst` (maximum clocks, disables DCVS; may thermal-throttle on sustained workloads)
+  - `default` (currently aliases to `burst`)
+
+  Unknown values are logged as a warning and fall back to `burst`.
+
+  This must be set in the environment before the process initializes the backend registry.
+  The `run.py` runner exposes it as `--hex-power-mode`.
+
+- `GGML_HEXAGON_VERBOSE=1`
+  Enables verbose logging of Ops from the backend. Example output:
+
+  ```
+  ggml-hex: HTP0 graph-compute n_nodes 2
+  ggml-hex: HTP0 matmul : blk.27.ffn_up.weight x ffn_norm-27 -> ffn_up-27 : 3072:8192 x 3072:1 -> 8192:1 : q4_0 x f32 -> f32 : HTP0 x HTP0 -> HTP0 : flags 0x1
+  ggml-hex: HTP0 matmul : blk.27.ffn_gate.weight x ffn_norm-27 -> ffn_gate-27 : 3072:8192 x 3072:1 -> 8192:1 : q4_0 x f32 -> f32 : HTP0 x HTP0 -> HTP0 : flags 0x3
+  ggml-hex: HTP0 graph-compute n_nodes 1
+  ggml-hex: HTP0 matmul : blk.27.ffn_down.weight x ffn_gate_par-27 -> ffn_out-27 : 8192:3072 x 8192:1 -> 3072:1 : q4_0 x f32 -> f32 : HTP0 x HTP0 -> HTP0 : flags 0x0
+  ggml-hex: HTP0 get-tensor result_output : data 0x7592487000 offset 0 size 513024
+  ```
+
+- `GGML_HEXAGON_PROFILE=1`
+  Enables Op profiling (configurable via `--hex-profile` in `run.py`):
+
+  - `1`: Basic profile with per-op `usecs` and `cycles` counters
+  - `2`: Extended profile with per-op `usecs`, `cycles` and default PMU counter data
+  - `0x1,...,0x8`: Extended profile with per-op `usecs`, `cycles` and custom PMU counter data
+
+  The logging output can be saved to a file or piped directly into the post-processing script:
+
+  ```bash
+  ./scripts/snapdragon/run.py --target adb --hex-profile 1 -- llama-cli ... |& \
+      ./scripts/snapdragon/ggml-hexagon-profile.py -
+  ```
+
+- `GGML_HEXAGON_OPFILTER=regex`
+  Filters (disables) Ops matching the regex pattern (configurable via `--hex-opfilter` in `run.py`):
+
+  ```bash
+  # Disable Flash Attention on Hexagon (falls back to CPU or GPU)
+  ./scripts/snapdragon/run.py --target adb --hex-opfilter "FLASH_ATTN_EXT" -- llama-cli ...
+
+  # Disable ADD and SUB on Hexagon (fall back to CPU or GPU)
+  ./scripts/snapdragon/run.py --target adb --hex-opfilter "ADD|SUB" -- llama-cli ...
+  ```
+
+- `GGML_HEXAGON_OPLOWER=N`
+  Controls internal FP32-to-FP16 activation tensor lowering inside HTP opbatches (configurable via `--hex-oplower` in `run.py`):
+
+  - `0`: Disabled - keep internal activations in FP32
+  - `1`: Enabled (default) - lower internal `FP32` activation tensors across the opbatch to `FP16` while respecting `GGML_PREC_F32` hints
+
+- `GGML_HEXAGON_MM_SELECT=N`
+  Selects the matrix multiplication engine on HTP (configurable via `--hex-mm-select` in `run.py`):
+
+  - `0`: Disabled (falls back to CPU or GPU)
+  - `1`: HVX vector kernels only
+  - `2`: `FP16` HMX matrix engine
+  - `3`: `W8A8` integer HMX matrix engine (default)
+
+  All HMX modes fall back to HVX vector kernels for small batch sizes (`M <= 4`).
+
+- `GGML_HEXAGON_MM_FWHT=0|1|2`
+  Controls online block-32 Fast Walsh-Hadamard Transform (FWHT) rotation along `K` in `W8A8` HMX matmul (configurable via `--hex-mm-fwht` in `run.py`):
+
+  - `0`: Disabled
+  - `1`: Auto (default) - enabled for `Q6_K`, `Q8_0`, and `F8_E4M3` weights unless activations are already Hadamard-rotated
+  - `2`: Always enabled - higher accuracy on models with activation outliers across all quant types
+
+- `GGML_HEXAGON_OPPOLL=N`
+  Controls host polling while waiting for HTP opbatch completion (configurable via `--hex-oppoll` in `run.py`):
+
+  - `0`: Blocking wait (lowest host CPU usage)
+  - `1`: Full polling (keeps the host CPU awake for minimum wakeup latency; best for peak benchmarking and profiling)
+  - `> 1`: Hybrid polling budget in milliseconds - polls for up to `N` ms per opbatch before falling back to a blocking wait (default: `50` when supported by the FastRPC driver, `0` otherwise)
+
+  The default (`50`) is tuned for general performance and thermal/power balance (covers decode batches while letting the CPU sleep during longer prefills).
+  For benchmarking, consider more aggressive settings like `10`-`20` or `1` for full polling.
+=== DOWNLOAD SNAPDRAGON TARBALL ===
+  % Total    % Received % Xferd  Average Speed  Time    Time    Time   Current
+                                 Dload  Upload  Total   Spent   Left   Speed
+  0      0   0      0   0      0      0      0                              0  0      0   0      0   0      0      0      0                              0  0      0   0      0   0      0      0      0                              0
+  0      0   0      0   0      0      0      0                              0  7 69.53M   7  5.04M   0      0  2.94M      0   00:23   00:01   00:22  5.04M 15 69.53M  15 11.10M   0      0  3.99M      0   00:17   00:02   00:15  5.36M 28 69.53M  28 20.00M   0      0  5.25M      0   00:13   00:03   00:10  6.46M 45 69.53M  45 31.88M   0      0  6.60M      0   00:10   00:04   00:06  7.75M 62 69.53M  62 43.55M   0      0  7.46M      0   00:09   00:05   00:04  8.51M 72 69.53M  72 50.26M   0      0  7.35M      0   00:09   00:06   00:03  8.83M 80 69.53M  80 56.18M   0      0  7.17M      0   00:09   00:07   00:02  8.92M 96 69.53M  96 67.07M   0      0  7.59M      0   00:09   00:08   00:01  9.36M100 69.53M 100 69.53M   0      0  7.75M      0   00:08   00:08          9.36M100 69.53M 100 69.53M   0      0  7.75M      0   00:08   00:08          9.36M100 69.53M 100 69.53M   0      0  7.75M      0   00:08   00:08          9.36M
+-rw-------. 1 u0_a262 u0_a262 70M Dec  7 15:39 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-bin-android-arm64-snapdragon.tar.gz
+54d63017a1104eadb15ca36256e61882d494f5e6400adca8d737346baef69c50  /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-bin-android-arm64-snapdragon.tar.gz
+=== EXTRACT & INVENTORY ===
+   688176      4 drwx------   3 u0_a262  u0_a262      3452 Dec  7 15:39 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon
+   688170      4 drwx------   5 u0_a262  u0_a262      3452 Dec  7 09:58 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043
+   688207      4 -rw-------   1 u0_a262  u0_a262      1078 Dec  7 09:58 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/LICENSE
+   688222      4 drwx------   2 u0_a262  u0_a262      3452 Dec  7 09:58 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/bin
+   688213      8 -rwx------   1 u0_a262  u0_a262      7472 Dec  7 09:57 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/bin/llama-completion
+   688196    272 -rwx------   1 u0_a262  u0_a262    275744 Dec  7 09:57 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/bin/llama-gguf-split
+   688078      8 -rwx------   1 u0_a262  u0_a262      7456 Dec  7 09:57 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/bin/llama-bench
+   686845      8 -rwx------   1 u0_a262  u0_a262      7488 Dec  7 09:57 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/bin/llama-batched-bench
+   686738    632 -rwx------   1 u0_a262  u0_a262    645832 Dec  7 09:57 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/bin/llama-results
+   686730    920 -rwx------   1 u0_a262  u0_a262    939744 Dec  7 09:57 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/bin/llama-export-lora
+   687441   1056 -rwx------   1 u0_a262  u0_a262   1078016 Dec  7 09:57 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/bin/llama-mtmd-cli
+   687394      8 -rwx------   1 u0_a262  u0_a262      7472 Dec  7 09:58 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/bin/llama-cli
+   687221      8 -rwx------   1 u0_a262  u0_a262      7472 Dec  7 09:58 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/bin/llama-server
+   689609   2440 -rwx------   1 u0_a262  u0_a262   2496040 Dec  7 09:57 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/bin/llama-imatrix
+   689696    576 -rwx------   1 u0_a262  u0_a262    587760 Dec  7 09:57 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/bin/llama-tokenize
+   689705    656 -rwx------   1 u0_a262  u0_a262    667904 Dec  7 09:58 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/bin/llama
+   689571   1084 -rwx------   1 u0_a262  u0_a262   1108136 Dec  7 09:57 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/bin/llama-cvector-generator
+   689443    644 -rwx------   1 u0_a262  u0_a262    657136 Dec  7 09:57 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/bin/llama-tts
+   689689      8 -rwx------   1 u0_a262  u0_a262      7464 Dec  7 09:57 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/bin/llama-quantize
+   689420      8 -rwx------   1 u0_a262  u0_a262      7472 Dec  7 09:57 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/bin/llama-fit-params
+   689345      8 -rwx------   1 u0_a262  u0_a262      7472 Dec  7 09:57 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/bin/llama-perplexity
+   689447   1100 -rwx------   1 u0_a262  u0_a262   1122432 Dec  7 09:57 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/bin/ggml-rpc-server
+   689151      4 drwx------   2 u0_a262  u0_a262      3452 Dec  7 09:58 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/include
+   662661      8 -rw-------   1 u0_a262  u0_a262      7753 Dec  7 09:50 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/include/ggml-cpu.h
+   689410      4 -rw-------   1 u0_a262  u0_a262      3689 Dec  7 09:50 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/include/ggml-alloc.h
+   689683      4 -rw-------   1 u0_a262  u0_a262      1652 Dec  7 09:50 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/include/ggml-cpp.h
+   689341    112 -rw-------   1 u0_a262  u0_a262    114152 Dec  7 09:50 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/include/ggml.h
+   689594      4 -rw-------   1 u0_a262  u0_a262       498 Dec  7 09:50 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/include/ggml-zendnn.h
+   689336      4 -rw-------   1 u0_a262  u0_a262       779 Dec  7 09:50 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/include/mtmd-debug.h
+   691612      4 -rw-------   1 u0_a262  u0_a262      1565 Dec  7 09:50 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/include/ggml-cuda.h
+   685963     16 -rw-------   1 u0_a262  u0_a262     14040 Dec  7 09:50 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/include/ggml-opt.h
+   683439      4 -rw-------   1 u0_a262  u0_a262       586 Dec  7 09:50 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/include/ggml-blas.h
+   641200      4 -rw-------   1 u0_a262  u0_a262      2141 Dec  7 09:50 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/include/ggml-metal.h
+   686648      4 -rw-------   1 u0_a262  u0_a262       194 Dec  7 09:50 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/include/ggml-virtgpu.h
+   686679      4 -rw-------   1 u0_a262  u0_a262      1102 Dec  7 09:50 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/include/llama-cpp.h
+   682120      4 -rw-------   1 u0_a262  u0_a262      1175 Dec  7 09:50 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/include/ggml-rpc.h
+   692272      4 -rw-------   1 u0_a262  u0_a262      1034 Dec  7 09:50 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/include/ggml-openvino.h
+   691373      4 -rw-------   1 u0_a262  u0_a262       328 Dec  7 09:50 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/include/ggml-webgpu.h
+   688275      4 -rw-------   1 u0_a262  u0_a262      2492 Dec  7 09:50 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/include/ggml-sycl.h
+   688366     12 -rw-------   1 u0_a262  u0_a262     11428 Dec  7 09:50 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/include/gguf.h
+   688274     36 -rw-------   1 u0_a262  u0_a262     33458 Dec  7 09:50 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/include/mtmd.h
+   672267      8 -rw-------   1 u0_a262  u0_a262      4553 Dec  7 09:50 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/include/ggml-cann.h
+   672118     32 -rw-------   1 u0_a262  u0_a262     29832 Dec  7 09:50 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/include/ggml-backend.h
+   687488     92 -rw-------   1 u0_a262  u0_a262     91980 Dec  7 09:50 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/include/llama.h
+   687118      4 -rw-------   1 u0_a262  u0_a262       952 Dec  7 09:50 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/include/ggml-vulkan.h
+   687127     28 -rw-------   1 u0_a262  u0_a262     26453 Dec  7 09:50 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/include/mtmd-helper.h
+   690194      4 drwx------   4 u0_a262  u0_a262      3452 Dec  7 09:58 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/lib
+   690114   1336 -rw-------   1 u0_a262  u0_a262   1367720 Dec  7 09:57 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/lib/libllama-completion-impl.so
+   690112    604 -rw-------   1 u0_a262  u0_a262    617072 Dec  7 09:57 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/lib/libllama-batched-bench-impl.so
+   689519    588 -rw-------   1 u0_a262  u0_a262    598816 Dec  7 09:57 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/lib/libllama-fit-params-impl.so
+   689425   1892 -rw-------   1 u0_a262  u0_a262   1937224 Dec  7 09:56 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/lib/libggml-htp-v73.so
+   689401   1896 -rw-------   1 u0_a262  u0_a262   1937704 Dec  7 09:57 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/lib/libggml-htp-v79.so
+   689680   8164 -rw-------   1 u0_a262  u0_a262   8348272 Dec  7 09:51 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/lib/libggml-base.so
+   689365   1920 -rw-------   1 u0_a262  u0_a262   1961992 Dec  7 09:57 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/lib/libggml-htp-v81.so
+   689520   4300 -rw-------   1 u0_a262  u0_a262   4396864 Dec  7 09:52 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/lib/libggml-cpu.so
+   689580  17488 -rw-------   1 u0_a262  u0_a262  17884120 Dec  7 09:52 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/lib/libggml-opencl.so
+   689482   7100 -rw-------   1 u0_a262  u0_a262   7263768 Dec  7 09:52 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/lib/libggml-rpc.so
+   689702      4 drwx------   2 u0_a262  u0_a262      3452 Dec  7 09:58 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/lib/pkgconfig
+   689434      4 -rw-------   1 u0_a262  u0_a262       335 Dec  7 09:51 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/lib/pkgconfig/llama.pc
+   689431   2476 -rw-------   1 u0_a262  u0_a262   2532752 Dec  7 09:58 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/lib/libllama-cli-impl.so
+   689387      4 drwx------   4 u0_a262  u0_a262      3452 Dec  7 09:58 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/lib/cmake
+   689426      4 drwx------   2 u0_a262  u0_a262      3452 Dec  7 09:58 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/lib/cmake/ggml
+   689595      4 drwx------   2 u0_a262  u0_a262      3452 Dec  7 09:58 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/lib/cmake/llama
+   689349   3664 -rw-------   1 u0_a262  u0_a262   3744968 Dec  7 09:57 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/lib/libllama-bench-impl.so
+   623054  44520 -rw-------   1 u0_a262  u0_a262  45538360 Dec  7 09:54 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/lib/libllama.so
+   686251  59428 -rw-------   1 u0_a262  u0_a262  60791680 Dec  7 09:58 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/lib/libllama-server-impl.so
+   689355  10216 -rw-------   1 u0_a262  u0_a262  10450312 Dec  7 09:52 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/lib/libggml-hexagon.so
+   689456  20060 -rw-------   1 u0_a262  u0_a262  20516552 Dec  7 09:55 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/lib/libmtmd.so
+   689853   1264 -rw-------   1 u0_a262  u0_a262   1290576 Dec  7 09:57 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/lib/libllama-quantize-impl.so
+   689852   1592 -rw-------   1 u0_a262  u0_a262   1629568 Dec  7 09:57 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/lib/libllama-perplexity-impl.so
+   689860    380 -rw-------   1 u0_a262  u0_a262    389088 Dec  7 09:52 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/lib/libggml.so
+   689874   1920 -rw-------   1 u0_a262  u0_a262   1961992 Dec  7 09:58 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/lib/libggml-htp-v85.so
+   690151  73820 -rw-------   1 u0_a262  u0_a262  75511344 Dec  7 09:56 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/lib/libllama-common.so
+   689970   1900 -rw-------   1 u0_a262  u0_a262   1941672 Dec  7 09:56 /data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/lib/libggml-htp-v75.so
+BIN_DIR=/data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/bin
+LIB_DIR=/data/data/com.termux/files/home/local-llm-stack/benchmarks/llama-b13043-snapdragon/llama-b13043/lib
+=== ELF NEEDED CHECK ===
+--- llama-bench ---
+  0x0000000000000001 (NEEDED)          Shared library: [libllama-bench-impl.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libllama-common.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libllama.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libggml.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libggml-cpu.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libggml-rpc.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libggml-opencl.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libggml-hexagon.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libggml-base.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libm.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libdl.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libc.so]
+--- llama-server ---
+  0x0000000000000001 (NEEDED)          Shared library: [libllama-server-impl.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libllama-common.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libmtmd.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libllama.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libggml.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libggml-cpu.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libggml-rpc.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libggml-opencl.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libggml-hexagon.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libggml-base.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libm.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libdl.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libc.so]
+--- libggml-hexagon.so ---
+  0x0000000000000001 (NEEDED)          Shared library: [liblog.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libdl.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libggml-base.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libm.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libc.so]
+--- libggml-opencl.so ---
+  0x0000000000000001 (NEEDED)          Shared library: [libggml-base.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libOpenCL.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libdl.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libm.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libc.so]
+--- libggml-cpu.so ---
+  0x0000000000000001 (NEEDED)          Shared library: [libggml-base.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libm.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libdl.so]
+  0x0000000000000001 (NEEDED)          Shared library: [libc.so]
+=== LIVE --list-devices (WITH /vendor/lib64 + ADSP_LIBRARY_PATH) ===
+ggml_opencl: selected platform: 'QUALCOMM Snapdragon(TM)'
+
+ggml_opencl: device: 'QUALCOMM Adreno(TM) 750 (OpenCL 3.0 Adreno(TM) 750)'
+ggml_opencl: default device: 'QUALCOMM Adreno(TM) 750 (OpenCL 3.0 Adreno(TM) 750)'
+ggml-hex: Loading driver libcdsprpc.so
+ggml-hex: FASTRPC_GET_DOMAINS query failed (0x6c), using static CDSP domains
+ggml-hex: Hexagon backend (experimental) : allocating new registry : ndev 1
+ggml-hex: Hexagon Arch version v75, DMA64 disabled
+ggml-hex: device 0: HTP0 (phys=0, virt=0, domain=cdsp:3)
+Available devices:
+  GPUOpenCL: QUALCOMM Adreno(TM) 750 (7602 MiB, 6578 MiB free)
+  HTP0: Hexagon (0 MiB, 0 MiB free)
+=== LIVE llama-server --version & --list-devices ===
+version: 1.1.1-dev (build 13043, commit 6606b17dd)
+built with Clang 21.0.0 for Android aarch64
+Available devices:
+  GPUOpenCL: QUALCOMM Adreno(TM) 750 (7602 MiB, 6578 MiB free)
+  HTP0: Hexagon (0 MiB, 0 MiB free)
+=== EXIT_CODE: 0 ===
+<<<END_OF_FILE: phase2-snapdragon-probe.txt | sha256=e2d4b66ad5b4>>>

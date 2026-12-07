@@ -1,0 +1,112 @@
+=== TIMESTAMP: 2026-12-07T16:17:31+05:30 ===
+=== KPROFILES & CLOCK CAPS (BATTERY PRESET CHECK) ===
+/sys/module/kprofiles/parameters/kp_mode = UNREADABLE
+/sys/kernel/kprofiles/kp_mode = UNREADABLE
+/sys/class/kgsl/kgsl-3d0/max_gpuclk = UNREADABLE
+/sys/class/kgsl/kgsl-3d0/gpuclk = UNREADABLE
+/sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq = 2265600
+/sys/devices/system/cpu/cpufreq/policy2/scaling_max_freq = 3148800
+/sys/devices/system/cpu/cpufreq/policy5/scaling_max_freq = 2956800
+/sys/devices/system/cpu/cpufreq/policy7/scaling_max_freq = 3302400
+=== LLAMA-SERVER FLAGS CHECK ===
+-c,    --ctx-size N                     size of the prompt context (default: 0, 0 = loaded from model)
+-fa,   --flash-attn [on|off|auto]       set Flash Attention use ('on', 'off', or 'auto', default: 'auto')
+-lm,   --load-mode MODE                 model loading mode (default: auto)
+                                        - auto: mmap, unless a device does not support it
+-dev,  --device <dev1,dev2,..>          comma-separated list of devices to use for offloading (none = don't
+                                        use --list-devices to see a list of available devices
+--list-devices                          print list of available devices and exit
+                                        - row: split weight across GPUs by rows (parallelized)
+                                        - tensor: split weights and KV across GPUs (parallelized,
+-fit,  --fit [on|off]                   whether to adjust unset arguments to fit in device memory ('on' or
+                                        target margin per device for --fit, comma-separated list of values,
+                                        single value is broadcast across all devices, default: 1024
+--op-offload, --no-op-offload           whether to offload host tensor operations to device (default: true)
+--spec-draft-device, -devd, --device-draft <dev1,dev2,..>
+                                        comma-separated list of devices to use for offloading the draft model
+                                        (none = don't offload, default: follows --device)
+                                        use --list-devices to see a list of available devices
+--kv-unified-per-slot N                 context limit per parallel slot (default: unset, behavior unchanged).
+                                        when set without -c/--ctx-size, the shared KV pool is sized to
+                                        n_parallel*N
+-np,   --parallel N                     number of server slots (default: -1, -1 = auto)
+-mmdev, --mmproj-device DEVICE          device to use for multimodal projector (none = don't offload, default:
+                                        follows --device)
+                                        use --list-devices to see a list of available devices
+--models-memory-margin N                for router server, MiB of device memory to keep free per device,
+--sleep-idle-seconds SECONDS            number of seconds of idleness after which the server will sleep
+=== LAUNCH LLAMA-SERVER (HTP0, balanced, OPPOLL=0) ===
+SRV_PID=19806
+READY_IN_SEC=1.53
+
+=== PHASE A: LOADED IDLE (180s) ===
+sec,cpu_pct,rss_mib,batt,shellB,skin,cpu0,gpu0,npu0,p0_mhz,p7_mhz
+0.0,0.0,103,31.3,32.1,37.4,44.4,42.0,44.2,1689,1017
+15.0,0.0,103,31.3,32.0,36.6,39.2,38.5,39.4,672,672
+30.0,0.0,103,31.3,31.8,36.6,42.4,40.5,41.4,672,576
+45.0,0.0,103,31.3,31.9,36.4,38.5,38.1,39.4,672,480
+60.0,0.0,103,31.3,31.9,35.5,36.5,36.2,37.4,672,480
+75.0,0.0,103,31.3,31.6,34.7,36.1,35.4,37.1,672,480
+90.0,0.0,103,31.2,31.3,34.3,35.3,35.0,36.3,672,480
+105.0,0.0,103,31.1,31.1,34.0,35.7,34.6,36.3,672,480
+120.0,0.0,103,31.0,30.9,33.8,35.3,35.0,36.3,672,480
+135.0,0.0,103,31.0,30.8,33.6,34.9,35.0,35.9,672,480
+150.0,0.0,103,30.9,30.7,33.4,34.9,34.6,35.5,672,480
+165.0,0.0,103,30.9,30.6,33.3,34.5,34.2,35.5,672,480
+180.0,0.07,103,30.8,30.5,33.2,34.9,33.8,35.5,672,480
+
+=== PHASE B: SUSTAINED CHAT DUTY CYCLE (30 turns, 20s period = 10 min) ===
+turn,elapsed_s,ctx_msgs,prompt_tok,gen_tok,ttft_ms,pp_tps,tg_tps,wall_ms,cpu_pct,batt,shellB,skin,cpu0,gpu0,npu0,p7_mhz
+1,1.4,2,74,59,53.2,1565.5,44.5,1356.5,6.63,30.8,30.5,33.3,39.6,38.9,49.3,480
+2,21.4,4,26,60,66.1,437.7,43.9,1411.1,0.45,30.7,30.6,33.4,40.0,38.5,50.1,480
+3,41.6,6,27,66,66.0,455.0,43.2,1569.9,0.4,30.6,30.6,33.5,40.0,38.9,49.3,480
+4,61.1,8,27,47,69.2,452.0,42.9,1141.9,0.41,30.6,30.6,33.5,38.9,37.7,48.1,480
+5,81.2,10,42,48,60.9,841.8,41.5,1193.4,0.45,30.6,30.5,33.4,38.9,37.7,48.1,480
+6,102.0,10,345,79,114.0,3933.7,42.1,1968.3,0.63,30.5,30.5,33.4,40.8,39.3,50.9,480
+7,121.2,10,366,46,114.7,4146.8,42.1,1183.5,0.47,30.4,30.6,33.4,38.9,37.7,48.1,480
+8,142.1,10,345,84,117.2,3807.6,42.3,2081.6,0.62,30.4,30.5,33.4,40.8,39.7,50.5,480
+9,161.8,10,382,74,117.0,4220.9,42.2,1846.8,0.66,30.3,30.6,33.5,40.8,39.3,49.7,480
+10,181.5,10,408,58,125.1,4152.9,42.1,1479.6,0.51,30.3,30.5,33.5,40.0,38.9,48.9,480
+11,201.3,10,387,50,125.2,3965.8,42.2,1287.7,0.5,30.3,30.5,33.4,39.2,38.1,48.1,480
+12,222.4,10,390,96,121.8,4034.7,42.0,2382.9,0.71,30.2,30.4,33.5,42.0,40.5,50.9,480
+13,241.9,10,405,73,126.7,4096.9,41.8,1851.9,0.72,30.2,30.6,33.6,40.8,39.3,49.7,480
+14,262.4,10,403,96,130.4,3943.8,42.0,2396.5,0.78,30.1,30.5,33.6,41.6,40.1,50.1,480
+15,281.8,10,442,68,146.2,4201.2,41.5,1760.9,0.72,30.1,30.5,33.5,40.4,39.3,49.7,480
+16,301.8,10,460,68,144.3,4121.5,41.7,1752.8,0.6,30.0,30.4,33.4,40.4,39.3,49.3,480
+17,322.2,10,431,85,132.0,4178.0,41.6,2151.6,0.78,30.0,30.4,33.4,40.8,39.7,50.5,480
+18,342.0,10,442,78,129.9,4366.1,41.6,1980.1,0.66,30.0,30.5,33.4,40.4,39.7,50.5,480
+19,361.8,10,425,71,129.7,4194.8,41.8,1803.4,0.66,30.0,30.4,33.4,40.8,39.3,49.7,480
+20,382.3,10,427,91,131.3,4148.3,42.0,2274.0,0.68,29.9,30.4,33.4,41.2,39.7,50.5,480
+21,401.9,10,450,74,139.6,4075.1,41.6,1893.2,0.66,29.9,30.4,33.4,40.0,39.7,50.1,480
+22,421.7,10,439,65,130.1,4320.1,41.5,1674.0,0.66,29.9,30.4,33.3,40.0,38.9,49.3,480
+23,441.4,10,426,54,130.3,4276.9,41.7,1401.5,0.56,29.9,30.3,33.2,39.2,38.5,48.5,480
+24,461.9,10,408,75,130.7,3993.1,41.9,1898.3,0.63,29.9,30.3,33.2,40.4,38.9,49.7,480
+25,481.7,10,394,69,126.2,3995.2,42.1,1743.5,0.6,29.8,30.3,33.2,40.0,39.3,49.3,480
+26,502.4,10,388,96,127.4,3909.7,42.1,2382.7,0.78,29.8,30.3,33.3,40.8,40.1,50.9,480
+27,521.7,10,420,65,133.2,4113.7,41.7,1668.4,0.67,29.8,30.4,33.3,40.0,38.9,49.3,480
+28,541.8,10,431,71,128.8,4297.6,41.7,1806.8,0.65,29.8,30.3,33.2,40.0,39.3,49.3,480
+29,561.8,10,427,72,131.2,4213.7,41.7,1836.0,0.65,29.8,30.3,33.2,40.0,38.9,49.3,480
+30,582.2,10,429,89,130.4,4235.8,41.8,2234.8,0.74,29.8,30.3,33.3,40.8,39.7,50.5,480
+
+=== PHASE C: POST-LOAD COOLDOWN (STILL LOADED) (120s) ===
+sec,cpu_pct,rss_mib,batt,shellB,skin,cpu0,gpu0,npu0,p0_mhz,p7_mhz
+0.0,0.0,520,29.8,30.3,33.3,41.2,39.7,49.7,672,480
+15.0,0.0,520,29.8,30.5,33.2,34.9,34.2,35.9,672,480
+30.0,0.0,520,29.8,30.1,32.9,34.5,34.2,35.1,672,480
+45.0,0.0,520,29.7,30.0,32.6,34.1,33.8,35.1,672,480
+60.0,0.0,520,29.7,29.9,32.5,34.1,33.5,35.1,672,480
+75.0,0.0,520,29.7,29.8,32.4,34.1,33.5,34.3,672,480
+90.0,0.0,520,29.7,29.7,32.3,33.7,33.5,34.7,672,480
+105.0,0.0,520,29.7,29.7,32.2,33.7,33.5,34.7,672,480
+120.0,0.0,520,29.7,29.6,32.2,33.7,33.1,34.7,672,480
+
+=== SUMMARY ===
+IDLE_PRE:  cpu_avg=0.01% rss=103MiB batt=31.3->30.8C skin=37.4->33.2C npu0=44.2->35.5C
+SUSTAINED: turns=30 batt=30.8->peak 30.8->end 29.8C | shellB=30.5->peak 30.6->end 30.3C | skin=33.3->peak 33.6->end 33.3C | npu0_peak=50.9C
+LATENCY:   ttft_ms min=53.2 avg=117.6 max=146.2
+SPEED:     pp_tps avg=3556.5 | tg_tps avg=42.1 first5=43.2 last5=41.8
+IDLE_POST: cpu_avg=0.0% batt=29.8->29.7C skin=33.3->32.2C npu0=49.7->34.7C
+=== LLAMA-SERVER STDERR (OFFLOAD & MEMORY PROOF) ===
+0.00.269.945 W common_get_device_memory_data_impl: device HTP0 did not report memory; --fit will not use it
+=== EXIT_CODE: 0 ===
+<<<END_OF_FILE: phase2-htp-sustained.txt | sha256=69f2b98c8956>>>

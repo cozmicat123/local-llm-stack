@@ -1,0 +1,1504 @@
+=== TIMESTAMP: 2026-12-07T15:38:01+05:30 ===
+=== DIR: ggml-org/llama.cpp docs/backend/snapdragon ===
+  CMakeUserPresets.json (file, 4638B)
+  README.md (file, 23620B)
+--- README.md (showing <=180 of 452 lines) ---
+# Snapdragon-based devices
+
+## Setup
+
+The cross-compilation toolchain images are provided by the
+[Qualcomm Snapdragon Toolchain registry](https://github.com/snapdragon-toolchain).
+These Docker images include the Android NDK, OpenCL SDK, Hexagon SDK, CMake, and the necessary cross-compilers:
+
+* **Android toolchain**: `ghcr.io/snapdragon-toolchain/arm64-android:v0.8`
+* **Linux toolchain**: `ghcr.io/snapdragon-toolchain/arm64-linux:v0.8`
+
+The unified build utility (`scripts/snapdragon/build.py`) automatically pulls
+and orchestrates these containers to perform target compilation.
+You only need to ensure that Docker (or Docker Desktop on macOS/Windows) is running on your host machine.
+Specific setup, build, and installation details for Linux and Windows on Snapdragon platforms are documented in:
+* [Linux on Snapdragon guide](linux.md)
+* [Windows on Snapdragon guide](windows.md)
+
+## How to Build
+
+### Using build.py script (Recommended)
+
+The easiest way to build llama.cpp is by using the `scripts/snapdragon/build.py` script. It automatically copies the CMake presets,
+launches the correct compilation Docker container, builds the libraries and tools,
+installs them, and optionally pushes them to your ADB device.
+
+Build and deploy for Android target (accepts `android` or `adb` alias):
+```
+$ ./scripts/snapdragon/build.py --target adb --push
+```
+
+Build and deploy for Linux target (accepts `linux` or `lnx` alias):
+```
+$ ./scripts/snapdragon/build.py --target linux:user@host --push
+```
+
+### Manual CMake Build
+
+Alternatively, you can build llama.cpp manually by entering the cross-compilation Docker container and running the CMake commands:
+
+```bash
+# Start the cross-compilation container manually:
+~/src/llama.cpp$ docker run -it --rm -u $(id -u):$(id -g) --volume $(pwd):/workspace --platform linux/amd64 ghcr.io/snapdragon-toolchain/arm64-android:v0.8
+
+# Inside the container, build the project using presets:
+[d]/workspace> cp docs/backend/snapdragon/CMakeUserPresets.json .
+
+[d]/workspace> cmake --preset arm64-android-snapdragon-release -B build-snapdragon
+Preset CMake variables:
+  ANDROID_ABI="arm64-v8a"
+  ...
+  CMAKE_TOOLCHAIN_FILE="/opt/android-ndk-r28b/build/cmake/android.toolchain.cmake"
+  GGML_HEXAGON="ON"
+  GGML_OPENCL="ON"
+  GGML_OPENMP="OFF"
+  HEXAGON_SDK_ROOT="/opt/hexagon/6.7.0.0"
+...
+-- Including OpenCL backend
+-- Including Hexagon backend
+...
+-- Build files have been written to: /workspace/build-snapdragon
+
+[d]/workspace> cmake --build build-snapdragon
+...
+[144/356] Performing build step for 'htp-v73'
+[1/16] Generating htp_iface_skel.c, htp_iface_stub.c, htp_iface.h
+[2/16] Building C object CMakeFiles/ggml-htp-v73.dir/hvx-sigmoid.c.obj
+[3/16] Building C object CMakeFiles/ggml-htp-v73.dir/htp-dma.c.obj
+[4/16] Building C object CMakeFiles/ggml-htp-v73.dir/worker-pool.c.obj
+...
+-- Installing: /workspace/build-snapdragon/ggml/src/ggml-hexagon/libggml-htp-v73.so
+-- Installing: /workspace/build-snapdragon/ggml/src/ggml-hexagon/libggml-htp-v75.so
+...
+```
+
+To generate an installable "package" simply use cmake --install:
+
+```
+[d]/workspace> cmake --install build-snapdragon --prefix pkg-android/llama.cpp
+-- Install configuration: "Release"
+-- Installing: /workspace/pkg-android/llama.cpp/lib/libggml-cpu.so
+-- Installing: /workspace/pkg-android/llama.cpp/lib/libggml-opencl.so
+-- Installing: /workspace/pkg-android/llama.cpp/lib/libggml-hexagon.so
+-- Installing: /workspace/pkg-android/llama.cpp/lib/libggml-htp-v73.so
+-- Installing: /workspace/pkg-android/llama.cpp/lib/libggml-htp-v75.so
+-- Installing: /workspace/pkg-android/llama.cpp/lib/libggml-htp-v79.so
+-- Installing: /workspace/pkg-android/llama.cpp/lib/libggml-htp-v81.so
+-- Installing: /workspace/pkg-android/llama.cpp/lib/libggml.so
+...
+-- Installing: /workspace/pkg-android/llama.cpp/bin/llama-bench
+-- Installing: /workspace/pkg-android/llama.cpp/bin/llama-cli
+...
+```
+
+## How to Install
+
+### Android
+
+For this step, your device needs to be configured for on-device development.
+Please see https://developer.android.com/studio/debug/dev-options for details.
+
+Once ADB is enabled, use `adb push` to install `pkg-android` on the device.
+**Note that the toolchain Docker image doesn't have ADB and doesn't set up the ADB bridge. Please use native ADB on the host.**
+
+```
+~/src/llama.cpp$ adb push pkg-android/llama.cpp /data/local/tmp/
+pkg-android/llama.cpp/bin/: 67 files pushed, 0 skipped. 190.2 MB/s (919095042 bytes in 4.607s)
+pkg-android/llama.cpp/include/: 19 files pushed, 0 skipped. 20.5 MB/s (255173 bytes in 0.012s)
+pkg-android/llama.cpp/lib/: 16 files pushed, 0 skipped. 144.4 MB/s (43801382 bytes in 0.289s)
+102 files pushed, 0 skipped. 186.9 MB/s (963151597 bytes in 4.914s)
+```
+
+At this point, you should also install some models:
+
+```
+~/src/llama.cpp$ wget https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_0.gguf
+...
+2025-10-11 12:04:52 (10.7 MB/s) - ‘Llama-3.2-1B-Instruct-Q4_0.gguf’ saved [773025920/773025920]
+
+~/src/llama.cpp$ adb push Llama-3.2-1B-Instruct-Q4_0.gguf /data/local/tmp/gguf
+Llama-3.2-1B-Instruct-Q4_0.gguf: 1 file pushed, 0 skipped. 38.3 MB/s (773025920 bytes in 19.250s)
+```
+
+### Windows
+
+All artifacts are already installed in the `pkg-wos` folder.
+To run, you can use the `scripts/snapdragon/run.py` runner script (see details below).
+
+## How to Run
+
+The easiest way to run llama.cpp cli tools is using the provided `scripts/snapdragon/run.py` wrapper script. This script automatically
+maps CLI options to environment variables, resolves executable paths, and runs the command locally, via ADB, or remotely via SSH on the
+target device.
+
+llama.cpp supports three backends on Snapdragon-based devices: CPU, Adreno GPU (GPUOpenCL), and Hexagon NPU.
+You can select which backend(s) to run the model on using the `--device` option of the tool (or `--devices` option in `run.py`).
+
+Hexagon NPU behaves as a "GPU" device when it comes to `-ngl` and other offload-related options.
+
+Here are some examples of running various llama.cpp tools.
+
+Generating a completion with Gemma on Android (relying on default `HTP0:0` device and default thread count `-t 6`):
+
+```
+~/src/llama.cpp$ ./scripts/snapdragon/run.py --target adb -- llama-completion -m models/gemma-2-2b-it-Q4_0.gguf -f prompts/sample_prompt_1024.txt --jinja -st
+...
+ggml-hex: Hexagon backend (experimental) : allocating new registry : ndev 1
+ggml-hex: Hexagon Arch version v79
+ggml-hex: allocating new session: HTP0:0
+...
+load_tensors: offloading output layer to GPU
+load_tensors: offloaded 27/27 layers to GPU
+load_tensors:          CPU model buffer size =   300.00 MiB
+load_tensors:      HTP0:0 model buffer size  =  1400.26 MiB
+...
+llama_perf_context_print: prompt eval time =     320.00 ms /  1024 tokens (    0.31 ms per token,  3200.00 tokens per second)
+llama_perf_context_print:        eval time =     2100.00 ms /   100 runs   (   21.00 ms per token,    47.62 tokens per second)
+```
+
+Simple question for Llama-3.2-1B:
+
+```
+~/src/llama.cpp$ ./scripts/snapdragon/run.py --target android --devices HTP0 -- llama-cli -m Llama-3.2-1B-Instruct-Q4_0.gguf -p "what is the most popular cookie in the world?"
+...
+ggml-hex: Hexagon backend (experimental) : allocating new registry : ndev 1
+ggml-hex: Hexagon Arch version v79
+ggml-hex: allocating new session: HTP0
+ggml-hex: new session: HTP0 : session-id 0 domain-id 3 uri file:///libggml-htp-v79.so?htp_iface_skel_handle_invoke&_modver=1.0&_dom=cdsp&_session=0 handle 0xb4000072c7955e50
+...
+load_tensors: offloading output layer to GPU
+load_tensors: offloaded 17/17 layers to GPU
+load_tensors:          CPU model buffer size =   225.49 MiB
+load_tensors:         HTP0 model buffer size =   504.26 MiB
+...
+I hope this helps you understand the world's most popular cookies! [end of text]
+...
+llama_perf_sampler_print:    sampling time =      30.08 ms /   487 runs   (    0.06 ms per token, 16191.77 tokens per second)
+llama_perf_context_print:        load time =     617.94 ms
+llama_perf_context_print: prompt eval time =      80.76 ms /    11 tokens (    7.34 ms per token,   136.21 tokens per second)
+llama_perf_context_print:        eval time =    9210.59 ms /   475 runs   (   19.39 ms per token,    51.57 tokens per second)
+  developer.md (file, 33592B)
+--- developer.md (showing <=180 of 538 lines) ---
+# Hexagon backend developer details
+
+## Backend libraries
+
+The Hexagon backend consists of two parts:
+
+  - `libggml-hexagon`
+    This is the regular CPU-side GGML backend library, either shared or statically linked.
+
+  - `libggml-htp-vNN`
+    This is the NPU-side (HTP stands for Hexagon Tensor Processor) shared library that contains the Op dispatcher and kernels.
+    The correct library is selected automatically at runtime based on the HW version.
+
+Here is an example of the build artifacts:
+
+```
+~/src/llama.cpp$ ls -l pkg-adb/llama.cpp/lib/libggml*
+pkg-adb/llama.cpp/lib/libggml-base.so
+pkg-adb/llama.cpp/lib/libggml-cpu.so
+pkg-adb/llama.cpp/lib/libggml-hexagon.so      <<< CPU library
+pkg-adb/llama.cpp/lib/libggml-htp-v73.so      <<< HTP op/kernels for Hexagon v73
+pkg-adb/llama.cpp/lib/libggml-htp-v75.so
+pkg-adb/llama.cpp/lib/libggml-htp-v79.so
+pkg-adb/llama.cpp/lib/libggml-htp-v81.so
+```
+
+## Memory buffers
+
+The Hexagon NPU backend takes advantage of Snapdragon unified memory where all DDR buffers are accessible by CPU, GPU, and NPU.
+The NPU has dedicated tightly-coupled memory called VTCM (Vector Tightly-Coupled Memory). VTCM is used for intermediate data (such as
+dynamically quantized activations) and streaming buffers (chunks of weight and activation tensors fetched via DMA).
+
+Both DDR and VTCM reserve trailing guard space so HVX kernels can issue full-width vector loads (`vmem` / `vmemu`) on tail elements without boundary branches:
+- Shared DDR buffers pad allocations to 4 KB and append a 4 KB guard page.
+- Usable VTCM (`htp_vtcm_usable_size`) reserves `HTP_VTCM_GUARD_SIZE` (128 bytes) at the end of the physical VTCM page.
+
+## Large model handling
+
+Hexagon NPU sessions have a 32-bit virtual address space window of around 3.5GB.
+In llama.cpp/GGML, each Hexagon session is mapped to a single GGML backend device (e.g., `HTP0:0`, `HTP0:1`, etc. when using
+`GGML_HEXAGON_DEVICES`, or `HTP0`, `HTP1` in legacy mode).
+
+To support running models larger than 3.5GB on a single device, the Hexagon backend dynamically maps and unmaps buffers:
+- Buffers are allocated in shared DDR (RPCMEM) and mapped through FastRPC file descriptors. Non-pinned buffers use delayed
+  mappings (`FASTRPC_MAP_FD_DELAYED` or `FASTRPC_MAP_FD_DELAYED_EXTENDED`).
+- Pinned buffers (such as KV cache and active compute buffers) remain mapped throughout execution.
+- Inactive weight buffers are dynamically mapped into the NPU session during batch buffer preparation
+  (`prep_op_bufs()` in `htp/main.c`) and unmapped via `htp_iface_munmap()` when no longer needed by the active batch.
+- This dynamic sliding window allows a single NPU session to execute models that exceed the 3.5GB window.
+
+Alternatively, users can partition and split the model across multiple virtual sessions or physical NPUs using layer-splitting,
+tensor-splitting, or row-splitting modes. For user-facing execution modes and examples, see the
+[Snapdragon user guide](README.md#multi-device-execution-modes).
+
+## Tiled Weight Formats
+
+Weight tensors in the Hexagon backend are repacked from flat row-major GGML layouts into 2D tiles in memory.
+Tiling groups 2D matrix blocks contiguously:
+- Eliminates strided row reads when fetching 2D tiles into VTCM via DMA.
+- Matches native HVX vector width (128 bytes) and HMX systolic array dimensions (32x32).
+- Repacking happens on the host during model load (`set_tensor()`) or via runtime repacking (`rt-repack`).
+Implementation: [`htp-repack.cpp`](../../../ggml/src/ggml-hexagon/htp-repack.cpp).
+
+### Tile Dimensions and Grid Layout
+
+Each tile represents a submatrix of `N_rows = 32` rows and `K_cols` columns:
+- Standard types (`Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q8_0`, `IQ4_NL`, `MXFP4`, and K-quants): `K_cols = 32` (`HTP_TENSOR_TILE_N_COLS = 32`).
+- `Q2_0`: `K_cols = 64` (`HTP_TENSOR_TILE_K_Q2_0 = 64`).
+- `Q1_0`: `K_cols = 128` (`HTP_TENSOR_TILE_K_Q1_0 = 128`).
+
+For a weight matrix of logical shape `[ne0, ne1]` (where `ne0 = K`, `ne1 = N`):
+- `n_k_tiles   = ne0 / K_cols`
+- `n_col_tiles = (ne1 + 31) / 32`
+- Tile index for column-tile `kt` and row-tile `ct`: `tile_idx = ct * n_k_tiles + kt`
+- Byte offset in matrix buffer: `tile_offset = tile_idx * tile_size`
+
+### Block-32 Quantized Formats
+
+Block-32 formats use a tile size of 32 rows x 32 columns (`K_cols = 32`).
+Quants are stored in 4-K-grouped (`vrmpy`) byte order across 128-byte HVX vectors:
+columns `k = 0..31` are split into 8 groups `g = k / 4` of 4 consecutive columns (`j = k % 4`), stored at `4 * row + j` within each vector.
+
+- **Q4_0** (576 bytes per tile, `HTP_TENSOR_TILE_SIZE_Q4_0`):
+  - **Quants** (bytes 0..511, 512 bytes, 4 HVX vectors `p = 0..3`):
+    Contains 32 rows x 32 columns of 4-bit quants.
+    Vector `p` packs column group `2*p` in the low nibble and group `2*p + 1` in the high nibble:
+    `tile[p * 128 + row * 4 + j]` holds `(quant[row][8*p + 4 + j] << 4) | quant[row][8*p + j]` for `row = 0..31`, `j = 0..3`.
+  - **Scales** (bytes 512..575, 64 bytes):
+    32 FP16 values (`ggml_half`), storing scale `d` for each row `row = 0..31`.
+
+- **Q8_0** (1088 bytes per tile, `HTP_TENSOR_TILE_SIZE_Q8_0`):
+  - **Quants** (bytes 0..1023, 1024 bytes, 8 HVX vectors `p = 0..7`):
+    Contains 32 rows x 32 columns of signed 8-bit quants (`int8_t`).
+    Vector `p` holds column group `p` (`k = 4*p .. 4*p + 3`):
+    `tile[p * 128 + row * 4 + j] = quant[row][4*p + j]` for `row = 0..31`, `j = 0..3`.
+  - **Scales** (bytes 1024..1087, 64 bytes):
+    32 FP16 values (`ggml_half`), storing scale `d` for each row `row = 0..31`.
+
+- **IQ4_NL** (576 bytes per tile, `HTP_TENSOR_TILE_SIZE_IQ4_NL`):
+  - **Quants** (bytes 0..511, 512 bytes):
+    Same 4-K-grouped nibble layout as `Q4_0`, storing 4-bit non-linear indices (values 0..15).
+  - **Scales** (bytes 512..575, 64 bytes):
+    32 FP16 values (`ggml_half`), storing scale `d` for each row `row = 0..31`.
+  - **Dequantization**:
+    In HVX/HMX kernels, each 4-bit index is looked up in the 16-entry non-linear table (`iq4_nl_to_fp16_lut`) to produce an FP16 value, then multiplied by the row scale `d`.
+
+- **MXFP4** (544 bytes per tile, `HTP_TENSOR_TILE_SIZE_MXFP4`):
+  - **Quants** (bytes 0..511, 512 bytes):
+    Same 4-K-grouped nibble layout as `Q4_0`, storing 4-bit OCP Microscaling FP4 (E2M1) values.
+  - **Scales** (bytes 512..543, 32 bytes):
+    32 unsigned 8-bit values (`uint8_t`), storing one 8-bit biased exponent (E8M0, bias 127) scale `e` per row `row = 0..31`.
+  - **Dequantization**:
+    Kernel converts E8M0 bias to IEEE FP16 bias via `vh = clamp(e - 112, 0, 30) << 10` to form a power-of-two FP16 scale.
+    Each 4-bit FP4 nibble is unpacked via `mxfp4_to_fp16_lut` and multiplied by this scale.
+
+- **NVFP4** (576 bytes per tile, `HTP_TENSOR_TILE_SIZE_NVFP4`, lossless tiling with same size as `block_nvfp4`):
+  - A 64-element block spans 2 consecutive k-tiles; k-tile `h` holds sub-blocks `2h` and `2h+1`.
+  - **Quants** (bytes 0..511, 4 HVX vectors): 4-K-grouped nibble layout per 16-element sub-block `u = 0..1` (`tile[(2*u + 0)*128 + row*4 + j]` holds low nibbles of `qs_sub[j]` and `qs_sub[4+j]`; `tile[(2*u + 1)*128 + row*4 + j]` holds high nibbles).
+  - **Scales** (bytes 512..575): UE4M3 bytes, `tile[512 + 32*u + row]` for sub-block `u = 0..1` of the k-tile.
+  - The per-tensor F32 scale is not part of the tile.
+
+- **F8_E4M3** (1024 bytes per tile, `HTP_TENSOR_TILE_SIZE_F8_E4M3`, lossless tiling with same size as flat FP8):
+  - **Values** (bytes 0..1023, 8 HVX vectors `p = 0..7`):
+    Contains 32 rows x 32 columns of signed 8-bit E4M3 floating-point values (`S:1, E:4 bias 7, M:3`; `0x7F`/`0xFF` = NaN decoded as 0).
+    Vector `p` holds column group `p` (`k = 4*p .. 4*p + 3`) in 4-K-grouped (`vrmpy`) byte order:
+    `tile[p * 128 + row * 4 + j] = W[row][4*p + j]` for `row = 0..31`, `j = 0..3`.
+  - Optional F32 weight scale (per-tensor, per-channel, or per-expert) is passed separately and folded in-kernel.
+
+- **Q4_1** (640 bytes per tile, `HTP_TENSOR_TILE_SIZE_Q4_1`):
+  - **Quants** (bytes 0..511, 512 bytes):
+    Same 4-K-grouped nibble layout as `Q4_0`.
+  - **Scales** (bytes 512..639, 128 bytes):
+    32 pairs of FP16 values (`ggml_half`): `scale[2 * row + 0] = d` (scale) and `scale[2 * row + 1] = m` (min) for each row `row = 0..31`.
+
+- **Q5_0** (704 bytes per tile, `HTP_TENSOR_TILE_SIZE_Q5_0`):
+  - **Quants** (bytes 0..511): same 4-K-grouped nibble layout as `Q4_0`, holding the low 4 bits.
+  - **5th-bit plane** (bytes 512..639, 1 HVX vector): 4-K-grouped; `plane[row * 4 + j]` (`j = 0..3`) holds a flag at bit `g` (`0..7`) for `k = 4*g + j`. The flag is set when the 5th bit of the quant is clear.
+  - **Scales** (bytes 640..703, 64 bytes): 32 FP16 values, storing scale `d` for each row `row = 0..31`.
+  - **Dequantization**: `0xF0` is OR-ed into the nibble where the flag is set, giving the signed value `q - 16` (-16..15), scaled by `d`.
+
+- **Q5_1** (768 bytes per tile, `HTP_TENSOR_TILE_SIZE_Q5_1`, same layout as the Q5_K tile):
+  - **Quants** (bytes 0..511) and **scales** (bytes 512..639): same as `Q4_1`, holding the low 4 bits and `(d, m)` pairs.
+  - **5th-bit plane** (bytes 640..767, 1 HVX vector): 4-K-grouped; `plane[row * 4 + j]` (`j = 0..3`) holds bit `g` (`0..7`) for `k = 4*g + j`, set when the 5th bit of the quant is set.
+  - Uses the `Q5_K` HVX/HMX kernels (Q8_1 activations with block sums).
+
+### Q1_0 Format (1-Bit Quantization)
+
+`Q1_0` packs 128 columns per tile (`K_cols = 128`, `HTP_TENSOR_TILE_K_Q1_0 = 128`):
+
+- **Tile Layout** (576 bytes per tile, `HTP_TENSOR_TILE_SIZE_Q1_0`):
+  - **Quants** (bytes 0..511, 512 bytes):
+    Contains 32 rows x 128 columns of 1-bit quants (-1 or +1).
+    Divided into 4 quarters (`quarter = 0..3`), where each quarter covers 32 columns in K.
+    Each quarter occupies 128 bytes (1 HVX vector) in `vrmpy` byte order.
+    Within a quarter, columns `kq = 0..31` map into 8 groups `g = kq / 4` (0..7) of 4 consecutive columns:
+    `byte_offset = quarter * 128 + 4 * row + (kq % 4)`
+    `bit = g` (0..7)
+  - **Scales** (bytes 512..575, 64 bytes):
+    32 FP16 values (`ggml_half`), storing scale `d` for each row `row = 0..31`.
+    One scale per row applies to all 128 columns (all 4 quarters) of the tile.
+
+- **HMX Mapping (1-to-4 Tile Expansion)**:
+  - HMX hardware operates strictly on 32x32 FP16 tiles (`HTP_TENSOR_TILE_N_ROWS = 32`, `HTP_TENSOR_TILE_N_COLS = 32`).
+  - During kernel execution, HVX dequantization (`dequantize_tiled_weight_to_fp16_task_q1_0`) expands each 32x128 Q1_0 tile (576 bytes) into 4 contiguous 32x32 FP16 HMX tiles (4 x 2048 bytes = 8192 bytes total) in VTCM.
+  - HMX systolic array processes the 4 resulting 32x32 FP16 tiles over 4 compute steps along K.
+
+### Q2_0 Format (2-Bit Quantization)
+
+`Q2_0` packs 64 columns per tile (`K_cols = 64`, `HTP_TENSOR_TILE_K_Q2_0 = 64`):
+
+- **Tile Layout** (576 bytes per tile, `HTP_TENSOR_TILE_SIZE_Q2_0`):
+  - **Quants** (bytes 0..511, 512 bytes):
+    Contains 32 rows x 64 columns of 2-bit quants (codes 0..3 representing signed values -1..2).
+    Divided into 16 column groups `group = 0..15` of 4 columns each.
+    Stored in `vrmpy` byte order across 4 HVX vectors (vec 0..3):
+    Vector `group >> 2` (0..3) holds `group & 3` at bit offset `2 * (group & 3)`.
+    Byte `4 * row + byte` holds row `row = 0..31` and column byte `0..3`.
+    Vec 0..1 holds the first 32 columns (half 0), vec 2..3 holds the next 32 columns (half 1).
+  - **Scales** (bytes 512..575, 64 bytes):
+    32 FP16 values (`ggml_half`), storing scale `d` for each row `row = 0..31` (at offset `512 + 2 * row`).
+  linux.md (file, 3811B)
+--- linux.md (showing <=180 of 93 lines) ---
+# Snapdragon-based Linux devices
+
+The cross-compilation is performed using the Snapdragon Linux Docker toolchain image (see
+[github.com/snapdragon-toolchain](https://github.com/snapdragon-toolchain)):
+
+* **Linux toolchain**: `ghcr.io/snapdragon-toolchain/arm64-linux:v0.8`
+
+The unified build utility (`scripts/snapdragon/build.py`) automatically pulls
+and orchestrates this container to perform target compilation. You only need to
+ensure that Docker is running on your host machine.
+
+
+## How to Build
+
+### Using build.py script (Recommended)
+
+The easiest way to build llama.cpp is by using the `scripts/snapdragon/build.py` script. It automatically copies the CMake presets,
+launches the correct compilation Docker container, builds the libraries and tools,
+installs them, and optionally pushes them to your target device.
+
+Build and deploy for a Linux target (using SSH deployment alias `lnx` or `linux`):
+```
+$ ./scripts/snapdragon/build.py --target lnx:user@host --push
+```
+
+### Manual CMake Build
+
+Alternatively, you can build llama.cpp manually by entering the cross-compilation Docker container and running the CMake commands:
+
+```bash
+# Start the cross-compilation container manually:
+~/src/llama.cpp$ docker run -it --rm -u $(id -u):$(id -g) --volume $(pwd):/workspace --platform linux/amd64 ghcr.io/snapdragon-toolchain/arm64-linux:v0.8
+
+# Inside the container, build the project using presets:
+[d]/workspace> cp docs/backend/snapdragon/CMakeUserPresets.json .
+
+[d]/workspace> cmake --preset arm64-linux-snapdragon-release -B build-snapdragon
+
+[d]/workspace> cmake --build build-snapdragon -j $(nproc)
+```
+
+To generate an installable "package" simply use cmake --install, then zip it:
+
+```
+[d]/workspace> cmake --install build-snapdragon --prefix pkg-linux
+[d]/workspace> zip -r pkg-linux.zip pkg-linux
+```
+
+## How to Install
+
+For this step, you will deploy the built binaries and libraries to the target
+Linux device. Transfer `pkg-linux.zip` to the target device, then unzip it
+and set up the environment variables:
+
+```
+$ unzip pkg-linux.zip
+$ cd pkg-linux
+$ export LD_LIBRARY_PATH=./lib
+$ export ADSP_LIBRARY_PATH=./lib
+```
+
+At this point, you should also download some models onto the device:
+
+```
+$ wget https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_0.gguf
+```
+
+## How to Run
+You can run locally on the Snapdragon Linux device:
+```
+$ ./scripts/snapdragon/run.py --devices HTP0 -- llama-cli -m Llama-3.2-3B-Instruct-Q4_0.gguf -ngl 99 -p "what is the most popular cookie in the world?"
+```
+
+Or run remotely from your host development machine using the SSH target option:
+```
+$ ./scripts/snapdragon/run.py --target lnx:user@host --devices HTP0 -- llama-cli -m Llama-3.2-3B-Instruct-Q4_0.gguf -ngl 99 -p "what is the most popular cookie in the world?"
+```
+
+For multi-NPU systems, you can run a tensor split completion command targeting a remote Linux system:
+```
+$ ./scripts/snapdragon/run.py --target ubuntu:maxk@192.168.1.87 --device HTP0:0,HTP1:0 -- llama-completion -m models/gemma-2b-it-Q4_0.gguf -f prompts/sample_prompt_1024.txt --jinja -st --split-mode tensor --ctx-size 8192
+```
+
+This translates to the following command being executed remotely via SSH:
+```
++ ssh maxk@192.168.1.87 "cd ~/llama.cpp && ulimit -c unlimited && LD_LIBRARY_PATH=./lib ADSP_LIBRARY_PATH=./lib GGML_HEXAGON_DEVICES=HTP0:0,HTP1:0 GGML_HEXAGON_OPPOLL=1 ./bin/llama-completion -m models/gemma-2b-it-Q4_0.gguf -f prompts/sample_prompt_1024.txt --jinja -st --split-mode tensor --ctx-size 8192 -v -n 16 --device HTP0:0,HTP1:0 -ngl 99 --ubatch-size 1024 -fa on -t 6"
+```
+
+Alternatively, you can run the binary directly on the device:
+```
+$ ./bin/llama-cli -m Llama-3.2-3B-Instruct-Q4_0.gguf --device HTP0 -ngl 99 -p "what is the most popular cookie in the world?"
+```
+
+  windows.md (file, 6991B)
+--- windows.md (showing <=180 of 188 lines) ---
+# Snapdragon-based Windows devices
+
+## Tool Dependencies
+
+Native Windows 11 arm64 builds have the following tool dependencies:
+- MS Visual Studio 2026 (Community Edition or Pro)
+  - MSVC arm64 standard and runtime libraries
+  - UCRT and Driver Kit
+- LLVM core libraries and Clang compiler (winget)
+- CMake, Git, Python (winget)
+- Hexagon SDK Community Edition 6.7 or later (see below)
+- OpenCL SDK 2.3 or later (see below)
+
+Note: The rest of the **Windows** build process assumes that you're running natively in Powershell.
+
+## Overview
+
+The document covers procedures for installing the latest GPU and NPU drivers, and OpenCL and Hexagon SDKs.
+
+
+In order to use Hexagon NPU on Snapdragon Windows devices the underlying HTP Ops libraries (e.g libggml-htp-v73.so)
+must be included in the .cat file digitally signed with a trusted certificate.
+
+This document covers details on how to generate personal certificate files (.pfx) and how to configure the system
+to allow for test signatures (aka test-signing).
+
+## Install Windows SDKs
+
+The recommended method is `setup-sdk.py`:
+
+```
+> python scripts\snapdragon\setup-sdk.py --list-sdk-releases
+> python scripts\snapdragon\setup-sdk.py --hexagon --opencl
+```
+
+It installs the selected SDKs under `C:\Qualcomm` and sets their corresponding environment variables for the current user. Start a new terminal after it completes; native Windows builds check all SDK paths before CMake runs.
+
+Select the SDKs to install with `--hexagon` and `--opencl`; use both to prepare a dual-backend build. To select a different available version, pass it to the SDK option, for example `--hexagon 6.4.0.2`. SDK versions install side by side, so you can switch versions without deleting an existing installation. Use `--force` to reinstall the selected SDKs. Use a new CMake build directory after each switch because CMake caches the SDK paths.
+
+Either use the trimmed down version (optimized for CI) from
+
+    https://github.com/snapdragon-toolchain/opencl-sdk/releases/download/v2.3.2/adreno-opencl-sdk-v2.3.2-arm64-wos.tar.xz
+
+Or download the complete official version from
+
+    https://softwarecenter.qualcomm.com/catalog/item/Adreno_OpenCL_SDK?version=2.3.2
+
+Unzip/untar the archive into
+```
+c:\Qualcomm\OpenCL_SDK\2.3.2
+```
+
+## Install the latest Hexagon SDK Community Edition
+
+Either use the trimmed down version (optimized for CI) from
+
+    https://github.com/snapdragon-toolchain/hexagon-sdk/releases/download/v6.7.0.0/hexagon-sdk-v6.7.0.0-arm64-wos.tar.xz
+
+Or download the complete official version from
+
+    https://softwarecenter.qualcomm.com/catalog/item/Hexagon_SDK?version=6.7.0.0
+
+Unzip/untar the archive into
+```
+c:\Qualcomm\Hexagon_SDK\6.7.0.0
+```
+
+## Install the latest Adreno GPU driver
+
+Download the driver from
+
+    https://softwarecenter.qualcomm.com/catalog/item/Windows_Graphics_Driver
+
+After the automated installation and reboot please make sure that the GPU device shows up in the `Device Manager` (under 'Display Adapters`)
+
+## Install the latest Qualcomm NPU driver
+
+Download the driver from
+
+    https://softwarecenter.qualcomm.com/catalog/item/Qualcomm_HND
+
+After the automated installation and reboot please make sure that the Hexagon NPU device shows up in the `Device Manager`
+(under `Neural Processors`).
+
+If the device is not available you can try installing all components (`qcnspmcdm8380`, `qcnspmcdm8380_ext`) manually.
+The components are extracted into
+```
+c:\QCDrivers\qcnspmcdm...
+```
+
+## Enable NPU driver test signatures
+
+Please note that the following steps are required only for the Hexagon NPU.
+Adreno GPU backend does not require test signatures.
+
+### Enable testsigning
+
+Use `bcdedit` to enable test-signing
+```
+> bcdedit /set TESTSIGNING ON
+```
+(Secure Boot may need to be disabled for this to work)
+
+Make sure test-signing is enabled after reboot
+```
+> bcdedit /enum
+...
+testsigning             Yes
+...
+```
+For additional details see Microsoft guide at
+
+   https://learn.microsoft.com/en-us/windows-hardware/drivers/install/the-testsigning-boot-configuration-option
+
+### Create personal certificate
+
+The tools required for this procedure are available as part of Windows SDK and Windows Driver Kit which should be
+installed as part of the MS Visual Studio.
+They are typically located at
+```
+c:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0
+```
+(replace 10.0.26100.0 with correct version).
+
+To create personal self-signed certificate run the following commands (either from cmd or power-shell):
+```
+> cd c:\Users\MyUser
+> mkdir Certs
+> cd Certs
+> makecert -r -pe -ss PrivateCertStore -n CN=GGML.HTP.v1 -eku 1.3.6.1.5.5.7.3.3 -sv ggml-htp-v1.pvk ggml-htp-v1.cer
+> pvk2pfx.exe -pvk ggml-htp-v1.pvk -spc ggml-htp-v1.cer -pfx ggml-htp-v1.pfx
+```
+(replace `MyUser` with your username).
+
+Add this certificate to `Trusted Root Certification Authorities` and `Trusted Publishers` stores.
+This can be done using `certlm` Certificate Manager tool.
+Right click on the certificate store, select `All Tasks -> Import` and follow the prompts to import the certificate from the
+PFX file you created above.
+
+For additional details see Microsoft guide at
+
+    https://learn.microsoft.com/en-us/windows-hardware/drivers/install/introduction-to-test-signing
+
+Make sure to save the PFX file, you will need it for the build procedures.
+Please note that the same certificate can be used for signing any number of builds.
+
+## Build Hexagon backend with signed HTP ops libraries
+
+The overall Hexagon backend build procedure for Windows on Snapdragon is the same as for other platforms.
+However, additional settings are required for generating and signing HTP Ops libraries.
+```
+> $env:OPENCL_SDK_ROOT="C:\Qualcomm\OpenCL_SDK\2.3.2"
+> $env:HEXAGON_SDK_ROOT="C:\Qualcomm\Hexagon_SDK\6.7.0.0"
+> $env:HEXAGON_TOOLS_ROOT="C:\Qualcomm\Hexagon_SDK\6.7.0.0\tools\HEXAGON_Tools\21.0.04"
+> $env:HEXAGON_HTP_CERT="c:\Users\MyUsers\Certs\ggml-htp-v1.pfx"
+> $env:WINDOWS_SDK_BIN="C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0"
+
+> cmake --preset arm64-windows-snapdragon-release -B build-wos
+...
+> cmake --install build-wos --prefix pkg-wos
+```
+
+Once the build is complete HTP ops libraries will be installed like this
+```
+> dir pkg-wos/lib
+...
+-a----         1/22/2026   6:01 PM         187656 libggml-htp-v73.so
+-a----         1/22/2026   6:01 PM         191752 libggml-htp-v75.so
+-a----         1/22/2026   6:01 PM         187656 libggml-htp-v79.so
+-a----         1/22/2026   6:01 PM         187656 libggml-htp-v81.so
+-a----         1/22/2026   6:01 PM           4139 libggml-htp.cat
+```
+
+The .cat file, the signature and proper certificate installation can be verified with
+
+```
+> signtool.exe verify /v /pa .\pkg-wos\lib\libggml-htp.cat
+Verifying: .\pkg-wos\lib\libggml-htp.cat
+
+Signature Index: 0 (Primary Signature)
+
+=== DIR: ggml-org/llama.cpp ggml/src/ggml-hexagon ===
+CMakeLists.txt, ggml-hexagon.cpp, htp-common.h, htp-drv.cpp, htp-drv.h, htp-fusion.cpp, htp-fusion.h, htp-kparams.cpp, htp-kparams.h, htp-lower.cpp, htp-lower.h, htp-opnode.cpp, htp-opnode.h, htp-repack.cpp, htp-repack.h, htp/, libdl.h, libggml-htp.inf
+
+=== RAW: ggml-org/llama.cpp/master/ggml/src/ggml-hexagon/CMakeLists.txt ===
+(showing <= 140 of 137 lines)
+file(TO_CMAKE_PATH "${HEXAGON_SDK_ROOT}"   HEXAGON_SDK_ROOT)
+file(TO_CMAKE_PATH "${HEXAGON_TOOLS_ROOT}" HEXAGON_TOOLS_ROOT)
+
+if (NOT IS_DIRECTORY "${HEXAGON_SDK_ROOT}")
+    message(FATAL_ERROR "Make sure HEXAGON_SDK_ROOT point to the correct Hexagon SDK installation.")
+endif()
+
+if (NOT IS_DIRECTORY "${HEXAGON_TOOLS_ROOT}")
+    message("Try to read HEXAGON_TOOLS_ROOT from hexagon_sdk.json")
+    file(READ "${HEXAGON_SDK_ROOT}/hexagon_sdk.json" HEXAGON_SDK_CONFIG_PATH)
+    string(JSON HEXAGON_TOOLS_PATH GET ${HEXAGON_SDK_CONFIG_PATH} "root" "tools" "info" 0 "path")
+    message("Found HEXAGON_TOOLS_PATH: ${HEXAGON_TOOLS_PATH}")
+    set(HEXAGON_TOOLS_ROOT "${HEXAGON_SDK_ROOT}/${HEXAGON_TOOLS_PATH}")
+    file(TO_CMAKE_PATH "${HEXAGON_TOOLS_ROOT}" HEXAGON_TOOLS_ROOT)
+    if (NOT IS_DIRECTORY "${HEXAGON_TOOLS_ROOT}")
+        message(FATAL_ERROR "Make sure HEXAGON_TOOLS_ROOT point to the correct Hexagon SDK installation.")
+    endif()
+endif()
+
+message(STATUS "hexagon: using ${HEXAGON_SDK_ROOT} and ${HEXAGON_TOOLS_ROOT} for building libggml-htp skels")
+
+include(${HEXAGON_SDK_ROOT}/build/cmake/hexagon_fun.cmake)
+include(ExternalProject)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+option(GGML_HEXAGON_HTP_DEBUG  "ggml-hexagon: enable HTP debug output" OFF)
+set(GGML_HEXAGON_HTP_BUILD_TYPE "Release" CACHE STRING "ggml-hexagon: HTP skel build type (Release, RelWithDebInfo, Debug)")
+set(GGML_HEXAGON_HTP_CERT  "$ENV{HEXAGON_HTP_CERT}" CACHE PATH "ggml-hexagon: enable HTP library signing using certificate")
+
+add_library(htp_iface OBJECT
+    ${CMAKE_CURRENT_BINARY_DIR}/htp_iface_stub.c)
+
+set_target_properties(htp_iface PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(htp_iface PUBLIC
+    ${HEXAGON_SDK_ROOT}/incs
+    ${HEXAGON_SDK_ROOT}/utils/examples
+    ${CMAKE_CURRENT_SOURCE_DIR}/htp
+    ${CMAKE_CURRENT_BINARY_DIR})
+target_include_directories(htp_iface PRIVATE
+    ${HEXAGON_SDK_ROOT}/incs/stddef)
+
+build_idl(htp/htp_iface.idl htp_iface)
+
+if (CMAKE_SYSTEM_NAME MATCHES Android)
+    target_link_options(htp_iface PUBLIC -llog -ldl)
+elseif (CMAKE_SYSTEM_NAME MATCHES Windows)
+    target_precompile_headers(htp_iface PUBLIC <sal.h>)
+else()
+    target_link_options(htp_iface PUBLIC -ldl)
+endif()
+
+set(TARGET_NAME ggml-hexagon)
+ggml_add_backend_library(${TARGET_NAME}
+    ggml-hexagon.cpp
+    htp-common.h
+    htp-kparams.cpp
+    htp-kparams.h
+    htp-opnode.cpp
+    htp-opnode.h
+    htp-fusion.cpp
+    htp-fusion.h
+    htp-lower.cpp
+    htp-lower.h
+    htp-repack.cpp
+    htp-repack.h
+    htp-drv.cpp
+    htp-drv.h
+    libdl.h
+    ../../include/ggml-hexagon.h)
+
+if (WIN32)
+    # some clang-cl drivers do not predefine ARM64 macros for winnt.h
+    target_compile_definitions(${TARGET_NAME} PRIVATE _M_ARM64=1 _ARM64_=1)
+endif()
+
+target_link_libraries(${TARGET_NAME} PRIVATE htp_iface)
+target_include_directories(${TARGET_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/htp ${CMAKE_CURRENT_BINARY_DIR})
+target_include_directories(${TARGET_NAME} SYSTEM PRIVATE ${HEXAGON_SDK_ROOT}/incs/stddef)
+
+# Build HTP skels
+set(HTP_SKELS)
+set(HTP_PROJECTS)
+function(build_htp_skel V)
+    ExternalProject_Add(htp-${V}
+        SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/htp BUILD_ALWAYS ON
+        CMAKE_ARGS
+            -DCMAKE_BUILD_TYPE=${GGML_HEXAGON_HTP_BUILD_TYPE}
+            -DCMAKE_TOOLCHAIN_FILE=${CMAKE_CURRENT_SOURCE_DIR}/htp/cmake-toolchain.cmake
+            -DCMAKE_INSTALL_LIBDIR=${CMAKE_CURRENT_BINARY_DIR}
+            -DHEXAGON_SDK_ROOT=${HEXAGON_SDK_ROOT}
+            -DHEXAGON_TOOLS_ROOT=${HEXAGON_TOOLS_ROOT}
+            -DHEXAGON_HTP_DEBUG=${GGML_HEXAGON_HTP_DEBUG}
+            -DDSP_VERSION=${V}
+            -DPython3_EXECUTABLE=${Python3_EXECUTABLE}
+            -DPREBUILT_LIB_DIR="toolv21_${V}")
+    list(APPEND HTP_SKELS ${CMAKE_CURRENT_BINARY_DIR}/libggml-htp-${V}.so)
+    list(APPEND HTP_PROJECTS htp-${V})
+    set(HTP_SKELS ${HTP_SKELS} PARENT_SCOPE)
+    set(HTP_PROJECTS ${HTP_PROJECTS} PARENT_SCOPE)
+endfunction()
+
+build_htp_skel(v73)
+build_htp_skel(v75)
+build_htp_skel(v79)
+build_htp_skel(v81)
+build_htp_skel(v85)
+
+# Install Hexagon skels required at runtime
+install(FILES ${HTP_SKELS} TYPE LIB)
+
+if (CMAKE_SYSTEM_NAME MATCHES Windows AND GGML_HEXAGON_HTP_CERT)
+    file(TO_CMAKE_PATH "$ENV{WINDOWS_SDK_BIN}/arm64"      WINSDK_BIN0_ARM64)
+    file(TO_CMAKE_PATH "$ENV{WINDOWS_SDK_BIN}/x86"        WINSDK_BIN0_X86)
+    file(TO_CMAKE_PATH "$ENV{WindowsSdkVerBinPath}/arm64" WINSDK_BIN1_ARM64)
+    file(TO_CMAKE_PATH "$ENV{WindowsSdkVerBinPath}/x86"   WINSDK_BIN1_X86)
+
+    set(WINSDK_PATHS ${WINSDK_BIN0_ARM64} ${WINSDK_BIN0_X86} ${WINSDK_BIN1_ARM64} ${WINSDK_BIN1_X86})
+
+    find_program(INF2CAT  NAMES inf2cat.exe  PATHS ${WINSDK_PATHS} REQUIRED)
+    find_program(SIGNTOOL NAMES signtool.exe PATHS ${WINSDK_PATHS} REQUIRED)
+
+    message(STATUS "hexagon: using ${GGML_HEXAGON_HTP_CERT} to sign libggml-htp skels")
+
+    set(LIBGGML_HTP_CAT ${CMAKE_CURRENT_BINARY_DIR}/libggml-htp.cat)
+    add_custom_target(libggml-htp-cat
+        BYPRODUCTS ${LIBGGML_HTP_CAT}
+        DEPENDS libggml-htp.inf ${HTP_PROJECTS}
+        COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/libggml-htp.inf ${CMAKE_CURRENT_BINARY_DIR}
+        COMMAND ${INF2CAT} /driver:${CMAKE_CURRENT_BINARY_DIR} /os:10_25H2_ARM64
+        COMMAND ${SIGNTOOL} sign /fd sha256 /f ${GGML_HEXAGON_HTP_CERT} ${LIBGGML_HTP_CAT}
+        COMMENT "generating and signing libggml-htp.cat file"
+        VERBATIM
+    )
+
+    add_dependencies(${TARGET_NAME} libggml-htp-cat)
+    install(FILES ${LIBGGML_HTP_CAT} TYPE LIB)
+endif()
+
+=== RAW: ggml-org/llama.cpp/master/docs/backend/OPENCL.md ===
+(showing <= 140 of 331 lines)
+# llama.cpp for OpenCL
+
+- [llama.cpp for OpenCL](#llamacpp-for-opencl)
+  - [Background](#background)
+    - [Llama.cpp + OpenCL](#llamacpp--opencl)
+  - [OS](#os)
+  - [Hardware](#hardware)
+    - [Adreno GPU](#adreno-gpu)
+  - [DataType Supports](#datatype-supports)
+  - [Model Preparation](#model-preparation)
+  - [Binary Kernel Library](#binary-kernel-library)
+  - [CMake Options](#cmake-options)
+  - [Android](#android)
+    - [I. Setup Environment](#i-setup-environment)
+    - [II. Build llama.cpp](#ii-build-llamacpp)
+  - [Windows 11 Arm64](#windows-11-arm64)
+    - [I. Setup Environment](#i-setup-environment-1)
+    - [II. Build llama.cpp](#ii-build-llamacpp-1)
+  - [Linux](#linux)
+    - [I. Setup Environment](#i-setup-environment-2)
+    - [II. Build llama.cpp](#ii-build-llamacpp-2)
+  - [Known Issues](#known-issues)
+  - [TODO](#todo)
+
+## Background
+
+OpenCL (Open Computing Language) is an open, royalty-free standard for cross-platform, parallel programming of diverse accelerators found in supercomputers, cloud servers, personal computers, mobile devices and embedded platforms. OpenCL specifies a programming language (based on C99) for programming these devices and application programming interfaces (APIs) to control the platform and execute programs on the compute devices. Similar to CUDA, OpenCL has been widely used to program GPUs and is supported by most GPU vendors.
+
+### Llama.cpp + OpenCL
+
+The llama.cpp OpenCL backend is designed to enable llama.cpp on **Qualcomm Adreno GPU** firstly via OpenCL. Thanks to the portabilty of OpenCL, the OpenCL backend can also run on certain Intel GPUs such as those that do not have [SYCL](/docs/backend/SYCL.md) support although the performance is not optimal.
+
+## OS
+
+| OS      | Status  | Verified                                       |
+|---------|---------|------------------------------------------------|
+| Android | Support | Snapdragon 8 Gen 3, Snapdragon 8 Elite         |
+| Windows | Support | Windows 11 Arm64 with Snapdragon X Elite       |
+| Linux   | Support | Ubuntu 22.04 WSL2 with Intel 12700H            |
+
+## Hardware
+
+### Adreno GPU
+
+**Verified devices**
+
+| Adreno GPU                            | Status  |
+|:-------------------------------------:|:-------:|
+| Adreno 750 (Snapdragon 8 Gen 3)       | Support |
+| Adreno 810 (Snapdragon 7s Gen 3)      | Support |
+| Adreno 830 (Snapdragon 8 Elite)       | Support |
+| Adreno 840 (Snapdragon 8 Elite Gen 5) | Support |
+| Adreno X1-85 (Snapdragon X Elite)     | Support |
+| Adreno X2-90 (Snapdragon X2 Elite)    | Support |
+
+> A6x GPUs with a recent driver and compiler are supported; they are usually found in IoT platforms.
+However, A6x GPUs in phones are likely not supported due to the outdated driver and compiler.
+
+## DataType Supports
+
+| DataType               | Status                     |
+|:----------------------:|:--------------------------:|
+| Q1_0                   | Support                    |
+| Q4_0                   | Support                    |
+| Q4_1                   | Support                    |
+| Q5_0                   | Support                    |
+| Q5_1                   | Support                    |
+| Q8_0                   | Support                    |
+| Q4_K                   | Support                    |
+| Q5_K                   | Support                    |
+| Q6_K                   | Support                    |
+| MXFP4                  | Support                    |
+| IQ4_NL                 | Support                    |
+
+`MUL_MAT` supports F32 weight scales per tensor or per output channel. `MUL_MAT_ID` supports F32 weight scales per tensor, per expert, or per output channel of each expert.
+
+`MUL_MAT_ID` accepts an expert id of `-1` and writes zeros to that slot. `ADD_ID` adds no bias for `-1`, including in fused MoE operations.
+
+## Model Preparation
+
+Since common quantizations are supported now, it is recommanded to download GGUF models directly from Huggingface.
+
+## Binary Kernel Library
+
+A prebuilt binary kernel library has been introduced for Adreno GPUs.
+It currently targets X2 GPUs (X2-90, X2-85 and X2-45) found in Snapdragon X2 SoC.
+The library currently contains kernels for MUL_MAT_ID with Q4_0, Q4_1, Q4_K, MXFP4.
+The library is published at https://softwarecenter.qualcomm.com/catalog/item/Adreno_Kernel_Library_GGML.
+Its use is subject to the license in the `license.txt` file shipped with it.
+
+The library is enabled by default (`GGML_OPENCL_USE_ADRENO_BIN_KERNELS=ON`).
+On Windows on ARM64, CMake downloads the library version pinned in `ggml/src/ggml-opencl/CMakeLists.txt` during configuration (`GGML_OPENCL_ADRENO_BIN_KERNELS_FETCH=ON`).
+The download is verified against a SHA256 hash, and the build copies `adreno-opencl-kernels.dll` and `LICENSE-adreno-opencl-kernels.txt` alongside the executables.
+If the download fails, configuration continues with a warning.
+To skip the download, add `-DGGML_OPENCL_ADRENO_BIN_KERNELS_FETCH=OFF`, then extract `adreno-opencl-kernels.dll` from the zip file downloaded from the above URL and put it alongside the executables yourself.
+If kernels compatible with the current GPU are found in the library, they will be loaded and used.
+If the library is missing, the builtin kernels are used.
+Add `-DGGML_OPENCL_USE_ADRENO_BIN_KERNELS=OFF` to disable the library entirely.
+
+
+## CMake Options
+
+The OpenCL backend has the following CMake options that control the behavior of the backend.
+
+| CMake options                          | Default value  | Description                                             |
+|:--------------------------------------:|:--------------:|:--------------------------------------------------------|
+| `GGML_OPENCL_EMBED_KERNELS`            | `ON`           | Embed OpenCL kernels into the executable.               |
+| `GGML_OPENCL_USE_ADRENO_KERNELS`       | `ON`           | Use kernels optimized for Adreno.                       |
+| `GGML_OPENCL_USE_ADRENO_BIN_KERNELS`   | `ON`           | Allow using binary kernel lib for Adreno.               |
+| `GGML_OPENCL_ADRENO_BIN_KERNELS_FETCH` | `ON`           | Download the binary kernel lib for Adreno (Windows ARM64). |
+
+## Decomposed Flash Attention
+
+The P8 path rounds scratch row pitches for P and transposed V up to a multiple of 32 KiB before adding the existing 64-byte padding. This reduces cache conflicts when the KV length exceeds 16384 and the V head size is at most 256. Larger V heads keep the previous layout. The extra scratch space is less than 32 KiB per row at the default granule.
+
+`GGML_OPENCL_FA_KV_PITCH_ROUND` sets the rounding granule in bytes to a positive power of two; `0` restores the previous layout. `GGML_OPENCL_FA_KV_PITCH_ROUND_MIN` sets the KV-length threshold (default `16384`), and `GGML_OPENCL_FA_KV_PITCH_ROUND_MAX_DV` sets the largest V head size to round (default `256`). These settings do not change the existing attention dispatch conditions.
+
+## Program Binary Cache
+
+Compiled `cl_program` binaries are cached on disk, so subsequent runs skip the expensive
+compile-from-source step when nothing relevant has changed (kernel source, compile options,
+device, driver, or platform version).
+
+The cache is controlled with the `GGML_OPENCL_KERNEL_CACHE_DIR` environment variable:
+
+| Value                                  | Behavior                                       |
+|:---------------------------------------|:-----------------------------------------------|
+| unset / empty / `1` / `default`        | Enabled in the platform default cache directory: `%LOCALAPPDATA%\llama.cpp\cl-cache` (Windows), `~/Library/Caches/llama.cpp/cl-cache` (macOS), `<temp dir>/llama.cpp/cl-cache` elsewhere. |
+| `0` / `off` / `none` / `disable(d)`    | Disabled.                                      |
+| any other value                        | Used verbatim as the cache directory path.     |
+
+If the chosen directory cannot be created or used, the cache disables itself for the process
+and kernels are compiled from source as usual. Set `GGML_OPENCL_KERNEL_CACHE_DEBUG=1` to
+print a HIT/MISS/SAVE trace to stderr.
+
+## Android
+
+Ubuntu 22.04 is used for targeting Android. Make sure the following tools are accessible from command line,
+
+* Git
+
+=== RAW: ggml-org/llama.cpp/master/docs/android.md ===
+(showing <= 140 of 107 lines)
+
+# Android
+
+## Build GUI binding using Android Studio
+
+Import the `examples/llama.android` directory into Android Studio, then perform a Gradle sync and build the project.
+![Project imported into Android Studio](./android/imported-into-android-studio.jpg)
+
+This Android binding supports hardware acceleration up to `SME2` for **Arm** and `AMX` for **x86-64** CPUs on Android and ChromeOS devices.
+It automatically detects the host's hardware to load compatible kernels. As a result, it runs seamlessly on both the latest premium devices and older devices that may lack modern CPU features or have limited RAM, without requiring any manual configuration.
+
+A minimal Android app frontend is included to showcase the binding’s core functionalities:
+1.	**Parse GGUF metadata** via `GgufMetadataReader` from either a `ContentResolver` provided `Uri` from shared storage, or a local `File` from your app's private storage.
+2.	**Obtain a `InferenceEngine`** instance through the `AiChat` facade and load your selected model via its app-private file path.
+3.	**Send a raw user prompt** for automatic template formatting, prefill, and batch decoding. Then collect the generated tokens in a Kotlin `Flow`.
+
+For a production-ready experience that leverages advanced features such as system prompts and benchmarks, plus friendly UI features such as model management and Arm feature visualizer, check out [Arm AI Chat](https://play.google.com/store/apps/details?id=com.arm.aichat) on Google Play.
+This project is made possible through a collaborative effort by Arm's **CT-ML**, **CE-ML** and **STE** groups:
+
+| ![Home screen](https://naco-siren.github.io/ai-chat/policy/index/1-llm-starter-pack.png)  | ![System prompt](https://naco-siren.github.io/ai-chat/policy/index/5-system-prompt.png)  | !["Haiku"](https://naco-siren.github.io/ai-chat/policy/index/4-metrics.png)  |
+|:------------------------------------------------------:|:----------------------------------------------------:|:--------------------------------------------------------:|
+|                      Home screen                       |                    System prompt                     |                         "Haiku"                          |
+
+## Build CLI on Android using Termux
+
+[Termux](https://termux.dev/en/) is an Android terminal emulator and Linux environment app (no root required). As of writing, Termux is available experimentally in the Google Play Store; otherwise, it may be obtained directly from the project repo or on F-Droid.
+
+With Termux, you can install and run `llama.cpp` as if the environment were Linux. Once in the Termux shell:
+
+```
+$ apt update && apt upgrade -y
+$ apt install git cmake libandroid-spawn
+```
+
+Then, follow the [build instructions](https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md), specifically for CMake.
+
+Once the binaries are built, download your model of choice (e.g., from Hugging Face). It's recommended to place it in the `~/` directory for best performance:
+
+```
+$ curl -L {model-url} -o ~/{model}.gguf
+```
+
+Then, if you are not already in the repo directory, `cd` into `llama.cpp` and:
+
+```
+$ ./build/bin/llama-cli -m ~/{model}.gguf -c {context-size} -p "{your-prompt}"
+```
+
+Here, we show `llama-cli`, but any of the executables under `examples` should work, in theory. Be sure to set `context-size` to a reasonable number (say, 4096) to start with; otherwise, memory could spike and kill your terminal.
+
+To see what it might look like visually, here's an old demo of an interactive session running on a Pixel 5 phone:
+
+https://user-images.githubusercontent.com/271616/225014776-1d567049-ad71-4ef2-b050-55b0b3b9274c.mp4
+
+## Cross-compile CLI using Android NDK
+It's possible to build `llama.cpp` for Android on your host system via CMake and the Android NDK. If you are interested in this path, ensure you already have an environment prepared to cross-compile programs for Android (i.e., install the Android SDK/NDK and set `ANDROID_NDK` to the NDK root). Note that, unlike desktop environments, the Android environment ships with a limited set of native libraries, and so only those libraries are available to CMake when building with the Android NDK (see: https://developer.android.com/ndk/guides/stable_apis.)
+
+Once you're ready and have cloned `llama.cpp`, invoke the following in the project directory:
+
+```
+$ cmake \
+  -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK/build/cmake/android.toolchain.cmake \
+  -DANDROID_ABI=arm64-v8a \
+  -DANDROID_PLATFORM=android-28 \
+  -DGGML_NATIVE=OFF \
+  -DGGML_OPENMP=OFF \
+  -DGGML_LLAMAFILE=OFF \
+  -DLLAMA_OPENSSL=OFF \
+  -B build-android
+```
+
+Notes:
+  - `GGML_NATIVE=OFF` is required for cross-compilation because the host CPU is not the Android target CPU
+  - While later versions of Android NDK ship with OpenMP, it must still be installed by CMake as a dependency, which is not supported at this time
+  - `llamafile` does not appear to support Android devices (see: https://github.com/Mozilla-Ocho/llamafile/issues/325)
+  - `LLAMA_OPENSSL=OFF` avoids depending on OpenSSL, which is not part of the Android NDK stable native API set
+
+The above command configures a portable Android `arm64-v8a` build. Do not add a global `-march` flag unless you intentionally want to raise the baseline instruction set for every compiled source.
+
+For optional KleidiAI acceleration on Android `arm64-v8a`, see the [Arm KleidiAI section in build.md](./build.md#arm-kleidiai).
+
+Feel free to adjust the Android ABI for your target. Once the project is configured:
+
+```
+$ cmake --build build-android --config Release -j{n}
+$ cmake --install build-android --prefix {install-dir} --config Release
+```
+
+After installing, go ahead and download the model of your choice to your host system. Then:
+
+```
+$ adb shell "mkdir /data/local/tmp/llama.cpp"
+$ adb push {install-dir} /data/local/tmp/llama.cpp/
+$ adb push {model}.gguf /data/local/tmp/llama.cpp/
+$ adb shell
+```
+
+In the `adb shell`:
+
+```
+$ cd /data/local/tmp/llama.cpp
+$ LD_LIBRARY_PATH=lib ./bin/llama-simple -m {model}.gguf -c {context-size} -p "{your-prompt}"
+```
+
+That's it!
+
+Be aware that Android will not find the library path `lib` on its own, so we must specify `LD_LIBRARY_PATH` in order to run the installed executables. Android does support `RPATH` in later API levels, so this could change in the future. Refer to the previous section for information about `context-size` (very important!) and running other `examples`.
+
+=== RAW: alibaba/MNN/master/docs/transformers/llm.md ===
+(showing <= 120 of 1546 lines)
+# 大语言模型
+
+基于MNN开发的LLM推理引擎，支持目前主流的开源LLM模型。该功能分为2部分：
+- 模型导出：将torch模型导出为onnx，然后转换为mnn模型；导出tokenizer文件，embedding等文件；
+- 模型推理：支持导出的模型推理，支持LLM模型的文本生成；
+
+可选的长文本压缩见[Token压缩](#token压缩)，检索评测见[NeedleBench工具使用](#needlebench工具使用)。
+
+## 快速开始
+
+### **第一步：模型导出 (Export)**
+
+此步骤是将原始的 PyTorch 模型（如 Qwen2 系列）转换为 MNN 引擎可以加载和推理的格式。
+
+1.  **安装依赖**：
+    进入导出工具目录并安装必要的 Python 包。
+    ```bash
+    cd ./transformers/llm/export
+    pip install -r requirements.txt
+    ```
+
+2.  **准备原始模型**：
+    将需要部署的开源 LLM 模型（例如 `Qwen2-0.5B-Instruct`）克隆到本地。**务必确保 `git lfs` 已安装，以下载完整的模型文件**。
+    ```bash
+    git lfs install
+    git clone https://www.modelscope.cn/qwen/Qwen2-0.5B-Instruct.git
+    ```
+
+3.  **执行导出命令**：
+    运行 `llmexport.py` 脚本，将模型、Tokenizer、Embedding 等导出为 MNN 格式。
+    ```bash
+    python llmexport.py \
+        --path /path/to/Qwen2-0.5B-Instruct \
+        --export mnn --hqq
+    ```
+    *   **关键产物**：脚本会生成一个包含 `llm.mnn`, `llm.mnn.weight`, `tokenizer.mtok`, `embeddings_bf16.bin`【可能存在】, `llm_config.json`, `config.json` 等文件的模型目录。
+
+4.  **（可选）高级功能**：
+    *   **量化**：通过 `--quant_bit 4` 和 `--quant_block 128` 等参数可以调节量化的Bits数，默认为`4 bit , block size 64`。通过 `--hqq` 或 `--awq` 或 `--omni` 可以启用对应算法以提升量化后的模型精度，一般建议增加`--hqq`
+    *   **LoRA**：通过 `--lora_path` 合并或分离 LoRA 权重。
+    *   **Embeding**：对于目前主流的8b以下模型，采用了`Tie-Embeding`技术，默认不会导出`embeddings_bf16.bin`，而是复用`llm.mnn.weight`中的`lm`权重，需要提升embed精度可以设置 `--seperate_embed` 分离出`embeddings_bf16.bin`。
+    *   **GPTQ**：通过 `--gptq_path` 应用预量化好的 GPTQ 权重。
+    *   **MNNConvert 工具**：推荐优先使用本地编译的 `MNNConvert`（在 MNN 根目录下 `mkdir build && cd build && cmake .. -DMNN_BUILD_CONVERTER=ON && make -j16`），`llmexport.py` 默认会到 `../../../build/` 下查找，也可通过 `--mnnconvert` 显式指定路径。
+    *   **手动转换**：如果直接导出 `mnn` 失败，或者需要fp16/fp32精度的模型，可先导出 `onnx`，再用 `MNNConvert` 工具手动转换。
+
+---
+
+### **第二步：引擎编译 (Compile)**
+
+此步骤是编译 MNN 的 C++ 推理引擎，使其支持 LLM 推理功能。
+
+1.  **配置编译选项**：
+    在标准的 MNN 编译命令中，**必须添加 `-DMNN_BUILD_LLM=ON`** 以启用 LLM 支持。
+    *   **Omni 模型**：如果需要支持图像/音频输入，还需添加 `-DMNN_BUILD_LLM_OMNI=ON`。
+    *   **平台优化**：
+        *   **x86 (Mac/Linux)**：可添加 `-DMNN_AVX512=ON` 以利用 AVX512 指令集加速。
+        *   **Android**：可添加 `-DMNN_OPENCL=ON` 以利用 GPU 加速。
+        *   **iOS**：可添加 `-DMNN_METAL=ON` 以利用 GPU 加速。
+        *   **Web (WASM)**：使用 `emcmake` 并配置 `-DMNN_FORBID_MULTI_THREAD=ON` 等特定选项。
+
+2.  **执行编译**：
+    以 Linux/Mac 为例：
+    ```bash
+    mkdir build && cd build
+    cmake .. -DMNN_BUILD_LLM=ON -DMNN_AVX512=ON # 根据平台调整选项
+    make -j16
+    ```
+    编译完成后，会生成核心库文件（如 `libMNN.so`, `libllm.so`）。
+
+---
+
+### **第三步：运行时配置与推理 (Inference)**
+
+此步骤是配置模型运行参数并启动推理。
+
+1.  **准备模型目录**：
+    将第一步导出的所有文件（`llm.mnn`, `llm.mnn.weight`, `tokenizer.mtok`, `embeddings_bf16.bin`, `llm_config.json`）放在同一个文件夹下。
+
+2.  **配置 `config.json`**：
+    编辑或使用自动生成的 `config.json` 文件，根据你的硬件和需求调整参数：
+    *   **硬件**：设置 `backend_type` (如 `"cpu"`, `"opencl"`) 和 `thread_num`。
+    *   **性能**：设置 `precision` (如 `"low"` for fp16) 和 `memory` (如 `"low"` for runtime quant)。
+    *   **生成**：设置 `max_new_tokens`, `sampler_type` (默认 `"mixed"`), `temperature`, `top_k`, `top_p`, `repetition_penalty` 等。
+    *   **高级**：设置 `reuse_kv` (多轮对话), `chunk` (内存分块) 等。
+    *   **示例**：
+        ```json
+        {
+            "backend_type": "cpu",
+            "thread_num": 4,
+            "precision": "low",
+            "sampler_type": "mixed",
+            "temperature": 0.7,
+            "topP": 0.9,
+            "reuse_kv": true
+        }
+        ```
+
+3.  **运行推理 Demo**：
+    使用编译好的 `llm_demo` 工具进行推理。
+    *   **交互式聊天**：
+        ```bash
+        ./llm_demo /path/to/model_dir/config.json
+        ```
+    *   **批量处理 Prompt**：
+        ```bash
+        ./llm_demo /path/to/model_dir/config.json /path/to/prompt.txt
+        ```
+    *   **多模态输入** (Omni 模型)：在 Prompt 中嵌入 `<img>` 或 `<audio>` 标签。
+
+4.  **（可选）性能基准测试**：
+    使用 `llm_bench` 工具对不同后端、线程数、Prompt 长度等配置进行性能压测，以找到最优配置。
+    ```bash
+    # -pg <pp>,<tg>：prefill pp 个 token 后复用 KV cache 生成 tg 个 token（最接近真实推理）
+    ./llm_bench -m ./model/config.json -a cpu,opencl -t 4,8 -pg 64,32 -rep 3
+    ```
+
+---
+
+### **Android Hexagon 后端**
+
+
+=== RAW: alibaba/MNN/master/transformers/llm/engine/CMakeLists.txt ===
+(showing <= 90 of 246 lines)
+option(BUILD_MLS "Build PC Commandline." OFF)
+option(MNN_LLM_DELEGATES "Enable third-party LLM delegates" OFF)
+option(MNN_LLM_BUILD_DEMO "Build LLM demo" ON)
+option(MNN_LLM_TOKEN_COMPRESS "Enable optional token compression" OFF)
+option(LLM_SUPPORT_HTTP_RESOURCE "Support HTTP resource download" ON)
+option(MNN_LLM_VIDEOIO_OPENCV "Use OpenCV videoio for LLM video prompts" OFF)
+
+set(LLM_DEPS ${MNN_DEPS})
+if (MNN_LLM_VIDEOIO_OPENCV AND NOT MNN_BUILD_OPENCV)
+    message(FATAL_ERROR "MNN_LLM_VIDEOIO_OPENCV requires MNN_BUILD_OPENCV=ON for MNN CV frame preprocessing")
+endif()
+if (MNN_LLM_VIDEOIO_OPENCV)
+    find_package(OpenCV QUIET COMPONENTS videoio imgproc)
+    if (OpenCV_FOUND)
+        add_definitions(-DMNN_LLM_VIDEOIO_OPENCV)
+        include_directories(${OpenCV_INCLUDE_DIRS})
+        list(APPEND LLM_DEPS ${OpenCV_LIBS})
+    else()
+        message(WARNING "MNN_LLM_VIDEOIO_OPENCV is ON but OpenCV videoio was not found; video prompts will report unsupported")
+    endif()
+endif()
+if (MNN_BUILD_OPENCV)
+    add_definitions(-DLLM_SUPPORT_VISION)
+    if (MNN_SEP_BUILD)
+        list(APPEND LLM_DEPS MNNOpenCV)
+    endif()
+    include_directories(${CMAKE_CURRENT_LIST_DIR}/../../../tools/cv/include/)
+endif()
+
+if(MNN_IMGCODECS)
+    add_definitions(-DMNN_IMGCODECS)
+endif()
+
+if (MNN_BUILD_AUDIO)
+    if (MNN_SEP_BUILD)
+        list(APPEND LLM_DEPS MNNAudio)
+    endif()
+    include_directories(${CMAKE_CURRENT_LIST_DIR}/../../../tools/audio/include/)
+endif()
+
+# include dir
+include_directories(${CMAKE_CURRENT_LIST_DIR}/include/)
+
+# source files
+FILE(GLOB_RECURSE SRCS ${CMAKE_CURRENT_LIST_DIR}/src/*)
+if (NOT MNN_LLM_SUPPORT_SPECULATIVE_DECODING)
+    list(REMOVE_ITEM SRCS
+        ${CMAKE_CURRENT_LIST_DIR}/src/speculative_decoding/dflash.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/src/speculative_decoding/eagle.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/src/speculative_decoding/lookahead.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/src/speculative_decoding/mtp.cpp
+    )
+endif()
+if (NOT MNN_BUILD_LLM_OMNI)
+    list(REMOVE_ITEM SRCS ${CMAKE_CURRENT_LIST_DIR}/src/omni.cpp)
+endif()
+
+if (MNN_SEP_BUILD)
+    if (MNN_BUILD_SHARED_LIBS)
+        # compile dynamic so, support Linux/Mac
+        add_library(llm SHARED ${SRCS})
+        set_target_properties(llm PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS TRUE)
+        target_compile_options(llm PRIVATE -fvisibility=default)
+        target_link_libraries(llm ${LLM_DEPS})
+    else()
+        add_library(llm STATIC ${SRCS})
+    endif()
+    list(APPEND LLM_DEPS llm)
+else()
+    add_library(llm OBJECT ${SRCS})
+endif()
+target_include_directories(llm PRIVATE ${CMAKE_CURRENT_LIST_DIR}/src/)
+if (MNN_LLM_DELEGATES)
+    include(${CMAKE_CURRENT_LIST_DIR}/delegates/delegates.cmake)
+endif()
+set(LLM_PACKAGE_EXT_SOURCE "")
+foreach(LLM_SOURCE ${SRCS})
+    get_filename_component(LLM_SOURCE_NAME "${LLM_SOURCE}" NAME)
+    if(LLM_SOURCE_NAME MATCHES "^pack_format[.].+$")
+        get_source_file_property(LLM_SOURCE_LANGUAGE "${LLM_SOURCE}" LANGUAGE)
+        if(LLM_SOURCE_LANGUAGE)
+            if(LLM_PACKAGE_EXT_SOURCE)
+                message(FATAL_ERROR "Multiple LLM package format implementations found")
+            endif()
+            set(LLM_PACKAGE_EXT_SOURCE "${LLM_SOURCE}")
+        endif()
+    endif()
+endforeach()
+if(LLM_PACKAGE_EXT_SOURCE)
+    target_compile_definitions(llm PRIVATE MNN_LLM_PACKAGE_EXT)
+
+=== RAW: alibaba/MNN/master/source/backend/qnn/README.md ===
+(showing <= 80 of 60 lines)
+# QNN intermediate tensor dump
+
+The QNN backend can expose every native activation as an application-readable
+QNN graph output. This follows the same mechanism as ExecuTorch's QNN
+intermediate debugger: native tensors become `QNN_TENSOR_TYPE_APP_READ` before
+the graph is finalized, receive host buffers, and are returned by
+`graphExecute`. The dump contains the complete `graphExecute` output set, including
+the model outputs and promoted intermediate tensors.
+
+This mode is intended only for accuracy debugging. It increases graph outputs,
+memory use, and execution time.
+
+## Online QNN graph
+
+Set the QNN flag through the normal MNN backend configuration:
+
+```cpp
+MNN::BackendConfig backendConfig;
+backendConfig.flags = MNN_QNN_DUMP_INTERMEDIATE_OUTPUTS;
+
+MNN::ScheduleConfig schedule;
+schedule.type = MNN_FORWARD_NN;
+schedule.backendConfig = &backendConfig;
+```
+
+By default, files are written to `./qnn_intermediate_outputs`. Set
+`MNN_QNN_DUMP_DIR` before creating any QNN runtime to choose another directory.
+
+## Serialized QNN graph
+
+A finalized QNN context cannot expose tensors that were native when the context
+was built. Generate a separate debug artifact:
+
+```bash
+MNN2QNNModel /path/to/qnn/sdk 57 75 model.mnn output \
+  --dump_intermediate_outputs
+```
+
+The flag may appear anywhere among the optional dynamic-shape arguments.
+
+The generated MNN plugin model remembers that it is a debug artifact and writes
+files to `qnn_intermediate_outputs` beside the model by default. Release
+artifacts generated without the option are unchanged.
+
+## Output format
+
+Each execution creates one `manifest_NNNNNN.tsv` and one raw file per readable
+tensor. The manifest records:
+
+- QNN tensor name
+- raw file name
+- QNN data-type value
+- dimensions in QNN layout
+- quantization encoding, scale, and offset
+
+MNN graph tensors retain names such as `t42`, allowing tools to map them back
+to the model tensor table. Backend-created stages retain operation-derived
+names. Raw values remain in QNN layout and data type; comparison tools should
+apply the manifest's quantization and layout metadata before comparing them
+with CPU tensors.
+
+=== RELEASE ASSETS ===
+
+--- ggml-org/llama.cpp ---
+tag=b13043 date=2026-12-07 assets=38
+  - cudart-llama-b13043-bin-ubuntu-cuda-12.8-x64.tar.gz (580448 KiB)
+  - cudart-llama-b13043-bin-ubuntu-cuda-13.5-arm64.tar.gz (546751 KiB)
+  - cudart-llama-b13043-bin-ubuntu-cuda-13.5-x64.tar.gz (433671 KiB)
+  - cudart-llama-bin-win-cuda-12.4-x64.zip (382269 KiB)
+  - cudart-llama-bin-win-cuda-13.5-arm64.zip (272286 KiB)
+  - cudart-llama-bin-win-cuda-13.5-x64.zip (416322 KiB)
+  - llama-b13043-bin-android-arm64-snapdragon.tar.gz (71199 KiB)
+  - llama-b13043-bin-android-arm64.tar.gz (82578 KiB)
+  - llama-b13043-bin-linux-arm64-snapdragon.tar.gz (28285 KiB)
+  - llama-b13043-bin-macos-arm64.tar.gz (16793 KiB)
+  - llama-b13043-bin-macos-x64.tar.gz (12505 KiB)
+  - llama-b13043-bin-ubuntu-26.04-s390x.tar.gz (16244 KiB)
+  - llama-b13043-bin-ubuntu-arm64.tar.gz (18906 KiB)
+  - llama-b13043-bin-ubuntu-cuda-12.8-x64.tar.gz (224902 KiB)
+  - llama-b13043-bin-ubuntu-cuda-13.5-arm64.tar.gz (223711 KiB)
+  - llama-b13043-bin-ubuntu-cuda-13.5-x64.tar.gz (228610 KiB)
+  - llama-b13043-bin-ubuntu-openvino-2026.5-x64.tar.gz (121231 KiB)
+  - llama-b13043-bin-ubuntu-rocm-10.0-x64.tar.gz (299313 KiB)
+  - llama-b13043-bin-ubuntu-s390x.tar.gz (17682 KiB)
+  - llama-b13043-bin-ubuntu-sycl-fp16-x64.tar.gz (70029 KiB)
+tag=b13042 date=2026-12-07 assets=38
+  - cudart-llama-b13042-bin-ubuntu-cuda-12.8-x64.tar.gz (580442 KiB)
+  - cudart-llama-b13042-bin-ubuntu-cuda-13.5-arm64.tar.gz (546751 KiB)
+  - cudart-llama-b13042-bin-ubuntu-cuda-13.5-x64.tar.gz (433672 KiB)
+  - cudart-llama-bin-win-cuda-12.4-x64.zip (382269 KiB)
+  - cudart-llama-bin-win-cuda-13.5-arm64.zip (272286 KiB)
+  - cudart-llama-bin-win-cuda-13.5-x64.zip (416322 KiB)
+  - llama-b13042-bin-android-arm64-snapdragon.tar.gz (71198 KiB)
+  - llama-b13042-bin-android-arm64.tar.gz (82582 KiB)
+  - llama-b13042-bin-linux-arm64-snapdragon.tar.gz (28285 KiB)
+  - llama-b13042-bin-macos-arm64.tar.gz (16793 KiB)
+  - llama-b13042-bin-macos-x64.tar.gz (12505 KiB)
+  - llama-b13042-bin-ubuntu-26.04-s390x.tar.gz (16239 KiB)
+  - llama-b13042-bin-ubuntu-arm64.tar.gz (18904 KiB)
+  - llama-b13042-bin-ubuntu-cuda-12.8-x64.tar.gz (224907 KiB)
+  - llama-b13042-bin-ubuntu-cuda-13.5-arm64.tar.gz (223709 KiB)
+  - llama-b13042-bin-ubuntu-cuda-13.5-x64.tar.gz (228602 KiB)
+  - llama-b13042-bin-ubuntu-openvino-2026.5-x64.tar.gz (121230 KiB)
+  - llama-b13042-bin-ubuntu-rocm-10.0-x64.tar.gz (299313 KiB)
+  - llama-b13042-bin-ubuntu-s390x.tar.gz (17677 KiB)
+  - llama-b13042-bin-ubuntu-sycl-fp16-x64.tar.gz (70029 KiB)
+tag=b13041 date=2026-12-07 assets=38
+  - cudart-llama-b13041-bin-ubuntu-cuda-12.8-x64.tar.gz (580448 KiB)
+  - cudart-llama-b13041-bin-ubuntu-cuda-13.5-arm64.tar.gz (546751 KiB)
+  - cudart-llama-b13041-bin-ubuntu-cuda-13.5-x64.tar.gz (433672 KiB)
+  - cudart-llama-bin-win-cuda-12.4-x64.zip (382269 KiB)
+  - cudart-llama-bin-win-cuda-13.5-arm64.zip (272286 KiB)
+  - cudart-llama-bin-win-cuda-13.5-x64.zip (416322 KiB)
+  - llama-b13041-bin-android-arm64-snapdragon.tar.gz (71145 KiB)
+  - llama-b13041-bin-android-arm64.tar.gz (82526 KiB)
+  - llama-b13041-bin-linux-arm64-snapdragon.tar.gz (28276 KiB)
+  - llama-b13041-bin-macos-arm64.tar.gz (16792 KiB)
+  - llama-b13041-bin-macos-x64.tar.gz (12503 KiB)
+  - llama-b13041-bin-ubuntu-26.04-s390x.tar.gz (16234 KiB)
+  - llama-b13041-bin-ubuntu-arm64.tar.gz (18905 KiB)
+  - llama-b13041-bin-ubuntu-cuda-12.8-x64.tar.gz (224903 KiB)
+  - llama-b13041-bin-ubuntu-cuda-13.5-arm64.tar.gz (223710 KiB)
+  - llama-b13041-bin-ubuntu-cuda-13.5-x64.tar.gz (228600 KiB)
+  - llama-b13041-bin-ubuntu-openvino-2026.5-x64.tar.gz (121227 KiB)
+  - llama-b13041-bin-ubuntu-rocm-10.0-x64.tar.gz (299319 KiB)
+  - llama-b13041-bin-ubuntu-s390x.tar.gz (17682 KiB)
+  - llama-b13041-bin-ubuntu-sycl-fp16-x64.tar.gz (70015 KiB)
+
+--- qualcomm/GenieX ---
+tag=v0.12.2 date=2026-12-07 assets=28
+  - geniex-android-aar-cpu-v0.12.2.aar (8552 KiB)
+  - geniex-android-aar-cpu-v0.12.2.aar.sha256 (0 KiB)
+  - geniex-android-aar-v0.12.2.aar (93194 KiB)
+  - geniex-android-aar-v0.12.2.aar.sha256 (0 KiB)
+  - geniex-bench-android-arm64-v0.12.2.tar.gz (102938 KiB)
+  - geniex-bench-android-arm64-v0.12.2.tar.gz.sha256 (0 KiB)
+  - geniex-bench-linux-arm64-v0.12.2.tar.gz (108614 KiB)
+  - geniex-bench-linux-arm64-v0.12.2.tar.gz.sha256 (0 KiB)
+  - geniex-bench-windows-arm64-v0.12.2.zip (96963 KiB)
+  - geniex-bench-windows-arm64-v0.12.2.zip.sha256 (0 KiB)
+  - geniex-cli-linux-arm64-cpu-v0.12.2.tar.gz (22686 KiB)
+  - geniex-cli-linux-arm64-cpu-v0.12.2.tar.gz.sha256 (0 KiB)
+  - geniex-cli-linux-arm64-v0.12.2.tar.gz (119826 KiB)
+  - geniex-cli-linux-arm64-v0.12.2.tar.gz.sha256 (0 KiB)
+  - geniex-cli-setup-windows-arm64-v0.12.2.exe (72284 KiB)
+  - geniex-cli-setup-windows-arm64-v0.12.2.exe.sha256 (0 KiB)
+  - geniex-pysdist-llama_cpp-v0.12.2.tar.gz (52 KiB)
+  - geniex-pysdist-llama_cpp-v0.12.2.tar.gz.sha256 (0 KiB)
+  - geniex-pysdist-qairt-v0.12.2.tar.gz (52 KiB)
+  - geniex-pysdist-qairt-v0.12.2.tar.gz.sha256 (0 KiB)
+tag=v0.12.1 date=2026-12-04 assets=28
+  - geniex-android-aar-cpu-v0.12.1.aar (8521 KiB)
+  - geniex-android-aar-cpu-v0.12.1.aar.sha256 (0 KiB)
+  - geniex-android-aar-v0.12.1.aar (92932 KiB)
+  - geniex-android-aar-v0.12.1.aar.sha256 (0 KiB)
+  - geniex-bench-android-arm64-v0.12.1.tar.gz (102664 KiB)
+  - geniex-bench-android-arm64-v0.12.1.tar.gz.sha256 (0 KiB)
+  - geniex-bench-linux-arm64-v0.12.1.tar.gz (108373 KiB)
+  - geniex-bench-linux-arm64-v0.12.1.tar.gz.sha256 (0 KiB)
+  - geniex-bench-windows-arm64-v0.12.1.zip (96716 KiB)
+  - geniex-bench-windows-arm64-v0.12.1.zip.sha256 (0 KiB)
+  - geniex-cli-linux-arm64-cpu-v0.12.1.tar.gz (22655 KiB)
+  - geniex-cli-linux-arm64-cpu-v0.12.1.tar.gz.sha256 (0 KiB)
+  - geniex-cli-linux-arm64-v0.12.1.tar.gz (119580 KiB)
+  - geniex-cli-linux-arm64-v0.12.1.tar.gz.sha256 (0 KiB)
+  - geniex-cli-setup-windows-arm64-v0.12.1.exe (72196 KiB)
+  - geniex-cli-setup-windows-arm64-v0.12.1.exe.sha256 (0 KiB)
+  - geniex-pysdist-llama_cpp-v0.12.1.tar.gz (52 KiB)
+  - geniex-pysdist-llama_cpp-v0.12.1.tar.gz.sha256 (0 KiB)
+  - geniex-pysdist-qairt-v0.12.1.tar.gz (52 KiB)
+  - geniex-pysdist-qairt-v0.12.1.tar.gz.sha256 (0 KiB)
+tag=v0.12.0 date=2026-11-24 assets=28
+  - geniex-android-aar-cpu-v0.12.0.aar (7947 KiB)
+  - geniex-android-aar-cpu-v0.12.0.aar.sha256 (0 KiB)
+  - geniex-android-aar-v0.12.0.aar (89812 KiB)
+  - geniex-android-aar-v0.12.0.aar.sha256 (0 KiB)
+  - geniex-bench-android-arm64-v0.12.0.tar.gz (99434 KiB)
+  - geniex-bench-android-arm64-v0.12.0.tar.gz.sha256 (0 KiB)
+  - geniex-bench-linux-arm64-v0.12.0.tar.gz (105263 KiB)
+  - geniex-bench-linux-arm64-v0.12.0.tar.gz.sha256 (0 KiB)
+  - geniex-bench-windows-arm64-v0.12.0.zip (93601 KiB)
+  - geniex-bench-windows-arm64-v0.12.0.zip.sha256 (0 KiB)
+  - geniex-cli-linux-arm64-cpu-v0.12.0.tar.gz (22140 KiB)
+  - geniex-cli-linux-arm64-cpu-v0.12.0.tar.gz.sha256 (0 KiB)
+  - geniex-cli-linux-arm64-v0.12.0.tar.gz (116474 KiB)
+  - geniex-cli-linux-arm64-v0.12.0.tar.gz.sha256 (0 KiB)
+  - geniex-cli-setup-windows-arm64-v0.12.0.exe (70951 KiB)
+  - geniex-cli-setup-windows-arm64-v0.12.0.exe.sha256 (0 KiB)
+  - geniex-pysdist-llama_cpp-v0.12.0.tar.gz (51 KiB)
+  - geniex-pysdist-llama_cpp-v0.12.0.tar.gz.sha256 (0 KiB)
+  - geniex-pysdist-qairt-v0.12.0.tar.gz (51 KiB)
+  - geniex-pysdist-qairt-v0.12.0.tar.gz.sha256 (0 KiB)
+
+--- google-ai-edge/LiteRT-LM ---
+tag=v0.20.1 date=2026-12-03 assets=4
+  - CLiteRTLM.xcframework.zip (92319 KiB)
+  - CLiteRTLM_mac.xcframework.zip (45455 KiB)
+  - litert_lm_c_api-1.1.0.zip (105650 KiB)
+  - litert_lm_macos_arm64.tar.gz (17699 KiB)
+tag=v0.20.0 date=2026-11-23 assets=3
+  - CLiteRTLM.xcframework.zip (92319 KiB)
+  - CLiteRTLM_mac.xcframework.zip (45434 KiB)
+  - litert_lm_macos_arm64.tar.gz (17717 KiB)
+tag=v0.19.1 date=2026-11-05 assets=6
+  - CLiteRTLM.xcframework.zip (93553 KiB)
+  - CLiteRTLM_mac.xcframework.zip (45876 KiB)
+  - libGemmaModelConstraintProvider.dylib (8927 KiB)
+  - litert_lm_c_api-1.0.0.zip (120575 KiB)
+  - litert_lm_macos_arm64.tar.gz (13102 KiB)
+  - litert_lm_main.macos_arm64 (28861 KiB)
+
+--- alibaba/MNN ---
+tag=3.6.2 date=2026-10-29 assets=6
+  - mnn_3.6.2_android_armv7_armv8_cpu_opencl_vulkan.zip (6588 KiB)
+  - mnn_3.6.2_harmony_arm64_cpu.zip (2051 KiB)
+  - mnn_3.6.2_ios_armv82_cpu_metal.zip (3553 KiB)
+  - mnn_3.6.2_linux_x64_cpu_opencl_vulkan.zip (307287 KiB)
+  - mnn_3.6.2_macos_x64_arm82_cpu_opencl_metal.zip (18203 KiB)
+  - mnn_3.6.2_windows_x64_cpu_opencl_vulkan_avx512.zip (263694 KiB)
+tag=3.6.1 date=2026-07-23 assets=6
+  - mnn_3.6.1_android_armv7_armv8_cpu_opencl_vulkan.zip (6052 KiB)
+  - mnn_3.6.1_harmony_arm64_cpu.zip (1992 KiB)
+  - mnn_3.6.1_ios_armv82_cpu_metal.zip (3155 KiB)
+  - mnn_3.6.1_linux_x64_cpu_opencl_vulkan.zip (280492 KiB)
+  - mnn_3.6.1_macos_x64_arm82_cpu_opencl_metal.zip (15729 KiB)
+  - mnn_3.6.1_windows_x64_cpu_opencl_vulkan_avx512.zip (243938 KiB)
+tag=3.6.0 date=2026-06-16 assets=6
+  - mnn_3.6.0_android_armv7_armv8_cpu_opencl_vulkan.zip (5965 KiB)
+  - mnn_3.6.0_harmony_arm64_cpu.zip (1969 KiB)
+  - mnn_3.6.0_ios_armv82_cpu_metal_coreml.zip (3039 KiB)
+  - mnn_3.6.0_linux_x64_cpu_opencl_vulkan.zip (271714 KiB)
+  - mnn_3.6.0_macos_x64_arm82_cpu_opencl_metal.zip (15050 KiB)
+  - mnn_3.6.0_windows_x64_cpu_opencl_vulkan_avx512.zip (240016 KiB)
+
+=== LLAMA.CPP WORKFLOWS FOR HEXAGON/ANDROID ===
+  build-and-test-snapdragon.yml
+  build-android.yml
+  build-opencl.yml
+  build-vulkan.yml
+  ci-self-hosted-vulkan.yml
+  make-release.yml
+  release-publish.yml
+  release.yml
+=== EXIT_CODE: 0 ===
+<<<END_OF_FILE: phase2-backend-docs.txt | sha256=54ea60fb8567>>>
