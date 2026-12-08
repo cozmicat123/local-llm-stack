@@ -54,10 +54,28 @@ function parseRetryAfterMs(res, bodyText) {
 
 export class HttpError extends Error {
   constructor(status, body) {
-    super(`HTTP ${status}: ${body.slice(0, 300)}`);
+    super(`HTTP ${status}: ${String(body || "").slice(0, 300)}`);
     this.name = "HttpError";
     this.status = status;
-    this.body = body;
+    this.body = String(body || "");
+    this.discordCode = null;
+    this.discordMessage = null;
+    try {
+      const parsed = JSON.parse(this.body);
+      if (typeof parsed?.code === "number") this.discordCode = parsed.code;
+      if (typeof parsed?.message === "string") this.discordMessage = parsed.message;
+    } catch {}
+  }
+
+  get isAutoModBlock() {
+    return this.discordCode === 200000 || this.discordCode === 200001;
+  }
+
+  get isUnknownMessage() {
+    return (
+      this.discordCode === 10008 ||
+      (this.discordCode === 50035 && this.body.includes("MESSAGE_REFERENCE_UNKNOWN_MESSAGE"))
+    );
   }
 }
 
@@ -160,6 +178,10 @@ export class DiscordApiClient {
     return this.request("GET", `/channels/${encodeURIComponent(channelId)}`);
   }
 
+  fetchGuildEmojis(guildId) {
+    return this.request("GET", `/guilds/${encodeURIComponent(guildId)}/emojis`);
+  }
+
   fetchMessages(channelId, limit = 10) {
     const n = Math.max(1, Math.min(50, limit));
     return this.request("GET", `/channels/${encodeURIComponent(channelId)}/messages?limit=${n}`);
@@ -169,11 +191,40 @@ export class DiscordApiClient {
     return this.request("POST", `/channels/${encodeURIComponent(channelId)}/typing`, {});
   }
 
-  async sendMessage(channelId, content, { replyToMessageId = null, replyToGuildId = null } = {}) {
+  // Mirrors Aegires ApiClient.java:952-977 (emoji is Unicode char or "name:id")
+  addReaction(channelId, messageId, emoji) {
+    return this.request(
+      "PUT",
+      `/channels/${encodeURIComponent(channelId)}/messages/${encodeURIComponent(messageId)}/reactions/${encodeURIComponent(emoji)}/@me`,
+      null
+    );
+  }
+
+  removeOwnReaction(channelId, messageId, emoji) {
+    return this.request(
+      "DELETE",
+      `/channels/${encodeURIComponent(channelId)}/messages/${encodeURIComponent(messageId)}/reactions/${encodeURIComponent(emoji)}/@me`,
+      null
+    );
+  }
+
+  async sendMessage(
+    channelId,
+    content,
+    { replyToMessageId = null, replyToGuildId = null, allowedMentions = undefined } = {}
+  ) {
     const chunks = splitMessage(content, 2000);
     const sent = [];
     for (let i = 0; i < chunks.length; i++) {
       const payload = { content: chunks[i] };
+      if (allowedMentions !== undefined) {
+        payload.allowed_mentions = allowedMentions;
+      } else {
+        payload.allowed_mentions = {
+          parse: ["users"],
+          replied_user: Boolean(i === 0 && replyToMessageId),
+        };
+      }
       if (i === 0 && replyToMessageId) {
         payload.message_reference = {
           message_id: replyToMessageId,
