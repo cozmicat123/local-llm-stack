@@ -250,7 +250,7 @@ export class DiscordLlmBridge {
   _buildSystemPrompt(job) {
     const parts = [this.cfg.llm.systemPrompt.trim()];
     const rules = [
-      "Incoming messages show the sender in parentheses like (Name) message; never copy (Name) or @sender: into your reply.",
+      "Reply ONLY to the latest message; only use recent chat if it directly relates to it. Never copy sender names or prefixes into your reply.",
     ];
 
     if (this.cfg.features.allowMentions) {

@@ -69,6 +69,7 @@ export function normalizeDiscordText(rawContent, msg, selfUserId, { participants
   });
 
   text = text.replace(/<a?:([A-Za-z0-9_]+):\d+>/g, ":$1:");
+  text = text.replace(/https?:\/\/(?:cdn\.discordapp\.com|media\.discordapp\.net)\/\S+/gi, "[media]");
   text = text.replace(/\s+/g, " ").trim();
   return truncateText(text, maxChars);
 }
@@ -86,7 +87,7 @@ export function stripEchoedSpeakerPrefix(text, { authorNames = [], selfNames = [
   names.sort((a, b) => b.length - a.length);
   for (const name of names) {
     const esc = escapeRegExp(name);
-    out = out.replace(new RegExp(`^@?${esc}\\s*:\\s*`, "iu"), "");
+    out = out.replace(new RegExp(`^(?:-\\s*)?@?${esc}\\s*:\\s*`, "iu"), "");
   }
   return out.trim();
 }
@@ -101,7 +102,8 @@ export function resolveOutgoingMentions(text, participants, { skipUserId = null 
 
   if (!participants || participants.size === 0) return out.trim();
 
-  const aliasPairs = [];
+  const exactAliases = new Map(); // lower -> { name, id }
+  const compactAliases = new Map(); // lower -> { name, id }
   const skipNames = [];
 
   for (const user of participants.values()) {
@@ -114,12 +116,25 @@ export function resolveOutgoingMentions(text, participants, { skipUserId = null 
     for (const name of names) {
       const low = name.toLowerCase();
       if (low === "everyone" || low === "here" || name.length < 2) continue;
+      const compact = /\s/.test(name) ? name.replace(/\s+/g, "") : null;
       if (skipUserId && user.id === skipUserId) {
         skipNames.push(name);
+        if (compact && compact.length >= 4) skipNames.push(compact);
       } else {
-        aliasPairs.push({ name, id: user.id });
+        exactAliases.set(low, { name, id: user.id });
+        if (compact && compact.length >= 4) {
+          const clow = compact.toLowerCase();
+          if (clow !== "everyone" && clow !== "here" && !compactAliases.has(clow)) {
+            compactAliases.set(clow, { name: compact, id: user.id });
+          }
+        }
       }
     }
+  }
+
+  const aliasPairs = [...exactAliases.values()];
+  for (const [clow, pair] of compactAliases.entries()) {
+    if (!exactAliases.has(clow)) aliasPairs.push(pair);
   }
 
   // Strip redundant leading mention of the user we are already replying to
@@ -451,30 +466,65 @@ export class ChannelContextStore {
     let usedChars = systemPrompt.length;
     for (let i = recent.length - 1; i >= 0; i--) {
       const m = recent[i];
-      const line = m.role === "assistant" ? m.text : `(${m.author || "user"}) ${m.text}`;
-      if (kept.length > 0 && usedChars + line.length + 1 > this.maxChars) break;
-      kept.push({ role: m.role, content: line });
-      usedChars += line.length + 1;
+      const estLen = (m.author ? m.author.length + 4 : 0) + m.text.length + 2;
+      if (kept.length > 0 && usedChars + estLen > this.maxChars) break;
+      kept.push(m);
+      usedChars += estLen;
     }
     kept.reverse();
 
-    // Ensure leading turn after system is "user" and merge consecutive same-role turns
     while (kept.length > 1 && kept[0].role === "assistant") {
       kept.shift();
     }
-    const merged = [];
+
+    const groups = [];
     for (const item of kept) {
-      const prev = merged[merged.length - 1];
+      const prev = groups[groups.length - 1];
       if (prev && prev.role === item.role) {
-        prev.content = `${prev.content}\n${item.content}`;
+        prev.items.push(item);
       } else {
-        merged.push({ role: item.role, content: item.content });
+        groups.push({ role: item.role, items: [item] });
       }
     }
 
-    if (merged.length === 0 || merged[merged.length - 1].role !== "user") {
+    if (groups.length === 0 || groups[groups.length - 1].role !== "user") {
       return [];
     }
-    return [{ role: "system", content: systemPrompt }, ...merged];
+
+    const out = [{ role: "system", content: systemPrompt }];
+    for (let gi = 0; gi < groups.length; gi++) {
+      const g = groups[gi];
+      const isLast = gi === groups.length - 1;
+      if (g.role === "assistant") {
+        out.push({
+          role: "assistant",
+          content: g.items.map((x) => x.text).join("\n"),
+        });
+      } else if (!isLast) {
+        out.push({
+          role: "user",
+          content: g.items.map((x) => `- ${x.author || "user"}: ${x.text}`).join("\n"),
+        });
+      } else {
+        const target = g.items[g.items.length - 1];
+        const bg = g.items.slice(0, -1);
+        const targetAuthor = target.author || "user";
+        if (bg.length > 0) {
+          const bgLines = bg.map((x) => `- ${x.author || "user"}: ${x.text}`).join("\n");
+          out.push({
+            role: "user",
+            content:
+              `Recent channel messages (background only — ignore unless directly relevant):\n${bgLines}\n\n` +
+              `Reply ONLY to this message from ${targetAuthor}:\n${target.text}`,
+          });
+        } else {
+          out.push({
+            role: "user",
+            content: `Reply ONLY to this message from ${targetAuthor}:\n${target.text}`,
+          });
+        }
+      }
+    }
+    return out;
   }
 }

@@ -309,7 +309,8 @@ async function run() {
   const anchored = ctxStore.buildPromptMessages("c1", "sys", { targetMessageId: "m2" });
   assert.equal(anchored.length, 2, "consecutive user messages merged into 1 user turn");
   assert.equal(anchored[1].role, "user", "prompt must end on user turn");
-  assert.ok(anchored[1].content.includes("(Alice) first msg\n(Bob) second msg"), "merged user turn format");
+  assert.ok(anchored[1].content.includes("- Alice: first msg"), "background message formatted");
+  assert.ok(anchored[1].content.includes("Reply ONLY to this message from Bob:\nsecond msg"), "target message isolated");
 
   assert.equal(
     stripEchoedSpeakerPrefix("(vicezedo) @vicezedo: hello", { authorNames: ["vicezedo"], selfNames: ["larp1ss0"] }),
@@ -319,12 +320,13 @@ async function run() {
 
   ctxStore.rememberUser("c1", { id: "111", username: "vicezedo", global_name: "vicezedo" });
   ctxStore.rememberUser("c1", { id: "222", username: "maksim_algo", global_name: "Максим о алго" });
+  ctxStore.rememberUser("c1", { id: "333", username: "2_1beta", global_name: "ball knower" });
   const mentionOut = resolveOutgoingMentions(
-    "@vicezedo: yo @Максим о алго and @everyone",
+    "@vicezedo: yo @Максим о алго and @ballknower and @everyone",
     ctxStore.getParticipants("c1"),
     { skipUserId: "111" }
   );
-  assert.equal(mentionOut, "yo <@222> and @\u200beveryone", "Unicode mention + skip replied user + neutralize @everyone");
+  assert.equal(mentionOut, "yo <@222> and <@333> and @\u200beveryone", "Unicode + compact alias mention + skip replied user");
 
   const emojiMap = new Map([
     ["pepe_ok", { id: "555000000000000001", name: "pepe_ok", animated: false }],
