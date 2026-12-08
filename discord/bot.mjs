@@ -47,6 +47,10 @@ function userExplicitlyAskedReaction(text) {
   return /\b(?:react|add\s+a?\s*reaction)\b/i.test(String(text || ""));
 }
 
+function userExplicitlyAskedMention(text) {
+  return /\b(?:mention|ping|tag)\b/i.test(String(text || ""));
+}
+
 export class DiscordLlmBridge {
   constructor(cfg) {
     this.cfg = cfg;
@@ -57,11 +61,14 @@ export class DiscordLlmBridge {
     this.gateway = null;
 
     this.selfUserId = cfg.tokenUserId;
+    this.selfDisplayName = null;
+    this.selfUsername = null;
     this.selfNames = [];
     this.hasNitro = false;
     this.channelGuildMap = new Map();
     this.guildEmojis = new Map();
     this.seenMessageIds = new Set();
+    this.sentMessageIds = new Set();
     this.ignoredNoticeIds = new Set();
     this.lastChannelReplyAt = new Map();
     this.lastUserReplyAt = new Map();
@@ -127,6 +134,8 @@ export class DiscordLlmBridge {
 
     const me = await this.api.fetchCurrentUser();
     if (me?.id) this.selfUserId = me.id;
+    this.selfDisplayName = me?.global_name || me?.username || null;
+    this.selfUsername = me?.username || null;
     this.selfNames = [me?.global_name, me?.username].filter(Boolean);
     this.hasNitro = Number(me?.premium_type || 0) > 0;
     this.log.info("discord_auth_ok", {
@@ -196,6 +205,7 @@ export class DiscordLlmBridge {
       if (type === "MESSAGE_CREATE") this._onMessageCreate(data);
       else if (type === "MESSAGE_UPDATE") this._onMessageUpdate(data);
       else if (type === "MESSAGE_DELETE") this._onMessageDelete(data);
+      else if (type === "GUILD_MEMBER_LIST_UPDATE") this._onMemberListUpdate(data);
     });
 
     this.gateway.connect();
@@ -234,11 +244,14 @@ export class DiscordLlmBridge {
           maxChars: this.cfg.context.maxMsgChars,
         });
         if (!text) continue;
+        const parsedTs = m.timestamp ? Date.parse(m.timestamp) : NaN;
+        if (isSelf && m.id) this._rememberSentId(m.id);
         this.context.record(channelId, {
           id: m.id,
           role: isSelf ? "assistant" : "user",
           author: isSelf ? null : resolveAuthorName(m),
           text,
+          ts: Number.isFinite(parsedTs) ? parsedTs : Date.now(),
         });
       }
       this.log.debug("channel_seeded", { channelId, count: msgs.length });
@@ -252,9 +265,27 @@ export class DiscordLlmBridge {
     const rules = [
       "Reply ONLY to the latest message; only use recent chat if it directly relates to it. Never copy sender names or prefixes into your reply.",
     ];
+    if (this.selfDisplayName || this.selfUsername) {
+      const idLabel =
+        this.selfDisplayName && this.selfUsername && this.selfDisplayName !== this.selfUsername
+          ? `${this.selfDisplayName} (username: ${this.selfUsername})`
+          : this.selfDisplayName || this.selfUsername;
+      rules.push(`Your Discord name is ${idLabel}.`);
+    }
 
     if (this.cfg.features.allowMentions) {
       rules.push("To ping another user, write @ExactName (never ping the person you are replying to).");
+      if (job.askedMention) {
+        const roster = this.context.getMentionableUsers(job.channelId, {
+          excludeIds: [this.selfUserId, job.authorId],
+          limit: 8,
+        });
+        if (roster.length > 0) {
+          rules.push(
+            `Users in this channel you can @mention (pick from these exact names, never invent one): ${roster.map((n) => `@${n}`).join(", ")}.`
+          );
+        }
+      }
     }
 
     const emojiMap = job.guildId ? this.guildEmojis.get(job.guildId) : null;
@@ -367,8 +398,45 @@ export class DiscordLlmBridge {
 
     const mentioned =
       Array.isArray(msg.mentions) && msg.mentions.some((u) => u?.id === this.selfUserId);
-    const repliedToSelf = msg?.referenced_message?.author?.id === this.selfUserId;
+    const refId = msg?.message_reference?.message_id || msg?.referenced_message?.id || null;
+    const repliedToSelf =
+      msg?.referenced_message?.author?.id === this.selfUserId ||
+      Boolean(refId && this.sentMessageIds.has(refId));
     return mentioned || repliedToSelf;
+  }
+
+  _rememberSentId(id) {
+    if (!id) return;
+    this.sentMessageIds.add(id);
+    if (this.sentMessageIds.size > 300) {
+      const oldest = this.sentMessageIds.values().next().value;
+      if (oldest) this.sentMessageIds.delete(oldest);
+    }
+  }
+
+  _onMemberListUpdate(d) {
+    const guildId = d?.guild_id;
+    if (!guildId || !Array.isArray(d.ops)) return;
+    const targetChannels = [];
+    for (const [chId, gId] of this.channelGuildMap.entries()) {
+      if (gId === guildId) targetChannels.push(chId);
+    }
+    if (targetChannels.length === 0) return;
+
+    const handleMember = (m) => {
+      if (!m?.user?.id || m.user.bot) return;
+      for (const chId of targetChannels) {
+        this.context.rememberUser(chId, m.user, m, this.selfUserId);
+      }
+    };
+    for (const op of d.ops) {
+      if (Array.isArray(op?.items)) {
+        for (const item of op.items) {
+          if (item?.member) handleMember(item.member);
+        }
+      }
+      if (op?.item?.member) handleMember(op.item.member);
+    }
   }
 
   _rememberSeenId(id) {
@@ -425,9 +493,15 @@ export class DiscordLlmBridge {
 
     const authorName = resolveAuthorName(msg);
     let contextText = cleanText;
-    if (msg.referenced_message?.content && !looksEncrypted(msg.referenced_message.content)) {
-      const refAuthor = resolveAuthorName(msg.referenced_message);
-      const refSnippet = String(msg.referenced_message.content).replace(/\s+/g, " ").slice(0, 100);
+    const refMsg = msg.referenced_message;
+    // Only inline a quoted snippet when replying to a third party (our own replies are already in assistant history)
+    if (
+      refMsg?.content &&
+      refMsg.author?.id !== this.selfUserId &&
+      !looksEncrypted(refMsg.content)
+    ) {
+      const refAuthor = resolveAuthorName(refMsg);
+      const refSnippet = String(refMsg.content).replace(/\s+/g, " ").slice(0, 100);
       contextText = `(replying to ${refAuthor}: "${refSnippet}") ${cleanText}`;
     }
 
@@ -466,6 +540,7 @@ export class DiscordLlmBridge {
       authorName,
       triggerText: cleanText,
       askedReaction: userExplicitlyAskedReaction(cleanText),
+      askedMention: userExplicitlyAskedMention(cleanText),
       enqueuedAt: now,
     };
 
@@ -654,6 +729,9 @@ export class DiscordLlmBridge {
             replyToGuildId: this.cfg.replyReference ? job.guildId : null,
           });
           const firstId = sent?.[0]?.id || null;
+          for (const s of sent || []) {
+            if (s?.id) this._rememberSentId(s.id);
+          }
           if (refusal.refused) {
             // Never record refusals in context so future turns don't mimic refusal phrasing
             for (const s of sent || []) {

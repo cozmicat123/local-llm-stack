@@ -1,10 +1,12 @@
 import zlib from "node:zlib";
 
 // Mirrors Aegires api/GatewayZlibStream.java using Node streaming Inflate + strict FIFO queue.
+// Isolates onMessage handler exceptions so application bugs never tear down the zlib stream.
 export class GatewayZlibStream {
-  constructor(onMessage, onError) {
+  constructor(onMessage, onError, onHandlerError = null) {
     this.onMessage = onMessage;
     this.onError = onError;
+    this.onHandlerError = onHandlerError;
     this._resetState();
   }
 
@@ -83,7 +85,7 @@ export class GatewayZlibStream {
           try {
             this.onMessage(json);
           } catch (cbErr) {
-            this.onError(cbErr);
+            if (this.onHandlerError) this.onHandlerError(cbErr);
           }
           step();
         });

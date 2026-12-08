@@ -6,7 +6,7 @@ import {
 } from "./super_properties.mjs";
 import { GatewayZlibStream } from "./zlib_stream.mjs";
 
-// Mirrors Aegires api/GatewayClient.java (user account mode, commit e7b2ae2)
+// Hardened Discord user-account Gateway client (based on Aegires GatewayClient.java)
 const DEFAULT_URL = "wss://gateway.discord.gg/?v=10&encoding=json&compress=zlib-stream";
 const CAPABILITIES = 1734653;
 const OP_DISPATCH = 0;
@@ -19,13 +19,14 @@ const OP_HELLO = 10;
 const OP_HEARTBEAT_ACK = 11;
 const OP_GUILD_SUBSCRIBE = 14;
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 45000;
+const HELLO_TIMEOUT_MS = 15000;
 const MAX_BACKOFF_MS = 30000;
 
 export const DEFAULT_USER_INTENTS =
   (1 << 0) | // GUILDS
   (1 << 9) | // GUILD_MESSAGES
   (1 << 10) | // GUILD_MESSAGE_REACTIONS
-  (1 << 11) | // GUILD_MESSAGE_TYPING (matches MainActivity.java:287)
+  (1 << 11) | // GUILD_MESSAGE_TYPING
   (1 << 12) | // DIRECT_MESSAGES
   (1 << 13) | // DIRECT_MESSAGE_REACTIONS
   (1 << 15); // MESSAGE_CONTENT
@@ -44,21 +45,24 @@ export class DiscordGatewayClient extends EventEmitter {
     this.ws = null;
     this.socketGen = 0;
     this.attempt = 0;
+    this.resumeFailures = 0;
 
     this.lastSeq = -1;
     this.sessionId = null;
     this.resumeUrl = null;
 
+    this.helloTimer = null;
     this.heartbeatTimer = null;
     this.heartbeatJitterTimer = null;
     this.heartbeatAcked = true;
     this.reconnectTimer = null;
 
-    // channelId -> guildId ("" for DM channels); bounded to <=20 channels per Aegires
+    // channelId -> guildId ("" for DM channels); bounded to <=20 channels
     this.activeChannels = new Map();
     this.zlib = new GatewayZlibStream(
       (json) => this._handlePayload(json),
-      (err) => this._closeAndReconnect(this.ws, `zlib error: ${err.message}`)
+      (err) => this._closeAndReconnect(this.ws, `zlib error: ${err.message}`),
+      (err) => this.emit("warn", `dispatch handler error: ${err?.message || err}`)
     );
   }
 
@@ -74,6 +78,7 @@ export class DiscordGatewayClient extends EventEmitter {
     this.running = false;
     this.ready = false;
     this.socketGen++;
+    this._clearHelloTimer();
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -99,22 +104,22 @@ export class DiscordGatewayClient extends EventEmitter {
         this.activeChannels.delete(oldest);
       }
     }
-    if (this.ready) {
-      this._sendSubscription(guildId || null);
+    if (this.ready && guildId) {
+      this._sendSubscription(guildId);
     }
   }
 
   _sendSubscription(guildId) {
-    if (!this.ready) return;
-    const group = guildId || "";
+    if (!this.ready || !guildId) return;
     const channelsObj = {};
     for (const [chId, g] of this.activeChannels.entries()) {
-      if (g === group) {
+      if (g === guildId) {
         channelsObj[chId] = [[0, 99]];
       }
     }
+    if (Object.keys(channelsObj).length === 0) return;
     this._send(OP_GUILD_SUBSCRIBE, {
-      guild_id: guildId || null,
+      guild_id: guildId,
       typing: true,
       activities: true,
       threads: true,
@@ -123,9 +128,19 @@ export class DiscordGatewayClient extends EventEmitter {
   }
 
   _resubscribeAll() {
-    const groups = new Set(this.activeChannels.values());
-    for (const group of groups) {
-      this._sendSubscription(group === "" ? null : group);
+    const guilds = new Set();
+    for (const group of this.activeChannels.values()) {
+      if (group) guilds.add(group);
+    }
+    for (const guildId of guilds) {
+      this._sendSubscription(guildId);
+    }
+  }
+
+  _clearHelloTimer() {
+    if (this.helloTimer) {
+      clearTimeout(this.helloTimer);
+      this.helloTimer = null;
     }
   }
 
@@ -134,6 +149,7 @@ export class DiscordGatewayClient extends EventEmitter {
     this.running = true;
     this.attempt++;
     this._stopHeartbeat();
+    this._clearHelloTimer();
     this.zlib.reset();
 
     if (this.ws) {
@@ -142,6 +158,12 @@ export class DiscordGatewayClient extends EventEmitter {
         this.ws.close(4000, "replacing");
       } catch {}
       this.ws = null;
+    }
+
+    // Fall back to defaultUrl if resumeUrl fails repeatedly
+    if (this.resumeFailures >= 2 && this.resumeUrl) {
+      this.resumeUrl = null;
+      this.resumeFailures = 0;
     }
 
     const gen = ++this.socketGen;
@@ -156,6 +178,13 @@ export class DiscordGatewayClient extends EventEmitter {
     this.ws = ws;
 
     const live = () => gen === this.socketGen;
+
+    this.helloTimer = setTimeout(() => {
+      this.helloTimer = null;
+      if (!live()) return;
+      if (this.resumeUrl) this.resumeFailures++;
+      this._closeAndReconnect(ws, "hello timeout");
+    }, HELLO_TIMEOUT_MS);
 
     ws.addEventListener("open", () => {
       if (!live()) return;
@@ -176,12 +205,18 @@ export class DiscordGatewayClient extends EventEmitter {
 
     ws.addEventListener("close", (ev) => {
       if (!live()) return;
+      this._clearHelloTimer();
       const code = ev.code;
       const reason = ev.reason || "";
       if (code === 4004 || (code >= 4010 && code <= 4014)) {
         this.shouldConnect = false;
         this._onDisconnected(`fatal close (${code}${reason ? `: ${reason}` : ""})`, true);
         return;
+      }
+      if (code === 4007 || code === 4009) {
+        this._dropSession();
+      } else if (this.resumeUrl && !this.ready) {
+        this.resumeFailures++;
       }
       this._onDisconnected(`closed (${code}${reason ? `: ${reason}` : ""})`, false);
     });
@@ -195,6 +230,7 @@ export class DiscordGatewayClient extends EventEmitter {
 
   _closeAndReconnect(ws, reason) {
     this.socketGen++;
+    this._clearHelloTimer();
     if (ws) {
       try {
         ws.close(4000, reason.slice(0, 100));
@@ -208,6 +244,7 @@ export class DiscordGatewayClient extends EventEmitter {
     this.running = false;
     this.ready = false;
     this._stopHeartbeat();
+    this._clearHelloTimer();
     this.emit("disconnected", { reason, fatal });
     if (fatal || !this.shouldConnect) return;
     const base = Math.min(MAX_BACKOFF_MS, 1000 << Math.min(this.attempt, 5));
@@ -230,6 +267,7 @@ export class DiscordGatewayClient extends EventEmitter {
     const d = p.d;
     switch (op) {
       case OP_HELLO:
+        this._clearHelloTimer();
         this._onHello(d);
         break;
       case OP_HEARTBEAT:
@@ -292,6 +330,7 @@ export class DiscordGatewayClient extends EventEmitter {
       }
       this.ready = true;
       this.attempt = 0;
+      this.resumeFailures = 0;
       this._resubscribeAll();
       this.emit("ready", { type, data: d });
     }
@@ -302,6 +341,7 @@ export class DiscordGatewayClient extends EventEmitter {
     this.sessionId = null;
     this.resumeUrl = null;
     this.lastSeq = -1;
+    this.resumeFailures = 0;
   }
 
   _sendHeartbeat() {

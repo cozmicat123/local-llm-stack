@@ -11,10 +11,22 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const RUN_DIR = path.join(__dirname, ".run");
 const PID_FILE = path.join(RUN_DIR, "discord.pid");
 const LOG_FILE = path.join(RUN_DIR, "discord.log");
+const LOG_PREV_FILE = path.join(RUN_DIR, "discord.log.1");
 const BOT_SCRIPT = path.join(__dirname, "bot.mjs");
+const MAX_LOG_BYTES = 2 * 1024 * 1024;
 
 function ensureRunDir() {
   fs.mkdirSync(RUN_DIR, { recursive: true });
+}
+
+function rotateLogIfNeeded() {
+  try {
+    const st = fs.statSync(LOG_FILE);
+    if (st.size >= MAX_LOG_BYTES) {
+      try { fs.unlinkSync(LOG_PREV_FILE); } catch {}
+      fs.renameSync(LOG_FILE, LOG_PREV_FILE);
+    }
+  } catch {}
 }
 
 function readPid() {
@@ -30,9 +42,14 @@ function isAlive(pid) {
   if (!pid) return false;
   try {
     process.kill(pid, 0);
-    return true;
   } catch {
     return false;
+  }
+  try {
+    const cmdline = fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").replace(/\0/g, " ");
+    return cmdline.includes("bot.mjs");
+  } catch {
+    return true;
   }
 }
 
@@ -42,6 +59,7 @@ function sleep(ms) {
 
 async function cmdStart() {
   ensureRunDir();
+  rotateLogIfNeeded();
   const existing = readPid();
   if (isAlive(existing)) {
     console.log(`Already running (pid=${existing})`);

@@ -101,6 +101,12 @@ export class DiscordApiClient {
     this.token = token;
     this.baseUrl = baseUrl.replace(/\/+$/, "");
     this.timeoutMs = timeoutMs;
+    this.routeResetAt = new Map();
+  }
+
+  _routeKey(method, path) {
+    const base = String(path || "").split("?")[0];
+    return `${method}:${base.replace(/\/messages\/\d+\/reactions\/[^/]+\/@me$/, "/messages/:id/reactions/:emoji/@me")}`;
   }
 
   _headers(hasJsonBody) {
@@ -128,8 +134,14 @@ export class DiscordApiClient {
     const serialized =
       bodyObj !== null ? JSON.stringify(bodyObj) : hasBody ? "{}" : undefined;
 
+    const rKey = this._routeKey(upper, path);
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       if (attempt > 0) await sleep(retryBackoffMs(attempt));
+      const waitUntil = this.routeResetAt.get(rKey) || 0;
+      if (waitUntil > Date.now()) {
+        const waitMs = Math.min(MAX_RETRY_WAIT_MS, waitUntil - Date.now());
+        if (waitMs > 0) await sleep(waitMs);
+      }
       try {
         const res = await fetch(`${this.baseUrl}${path}`, {
           method: upper,
@@ -137,6 +149,14 @@ export class DiscordApiClient {
           body: serialized,
           signal: AbortSignal.timeout(this.timeoutMs),
         });
+        const rem = res.headers.get("x-ratelimit-remaining");
+        const resetAfter = res.headers.get("x-ratelimit-reset-after");
+        if (rem !== null && Number.parseInt(rem, 10) <= 0 && resetAfter !== null) {
+          const secs = Number.parseFloat(resetAfter);
+          if (Number.isFinite(secs) && secs > 0) {
+            this.routeResetAt.set(rKey, Date.now() + Math.min(MAX_RETRY_WAIT_MS, Math.ceil(secs * 1000) + 50));
+          }
+        }
         const text = await res.text();
         if (res.ok) {
           if (!text) return null;

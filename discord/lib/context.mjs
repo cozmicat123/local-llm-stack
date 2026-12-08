@@ -326,9 +326,11 @@ export function detectRefusal(text) {
 }
 
 export class ChannelContextStore {
-  constructor({ maxMessages = 8, maxChars = 2400 } = {}) {
+  constructor({ maxMessages = 8, maxChars = 2400, ttlMs = 600000, bgTtlMs = 90000 } = {}) {
     this.maxMessages = maxMessages;
     this.maxChars = maxChars;
+    this.ttlMs = ttlMs;
+    this.bgTtlMs = bgTtlMs;
     this.channels = new Map();
     this.participants = new Map();
     this.recentEmojis = new Map();
@@ -423,8 +425,23 @@ export class ChannelContextStore {
     return [u.nick, u.globalName, u.username, u.displayName].filter(isRealName);
   }
 
-  record(channelId, { id, role, author, text }) {
+  getMentionableUsers(channelId, { excludeIds = [], limit = 8 } = {}) {
+    const map = this.participants.get(channelId);
+    if (!map || map.size === 0) return [];
+    const skip = new Set(excludeIds.filter(Boolean));
+    const list = [];
+    for (const u of [...map.values()].reverse()) {
+      if (!u?.id || skip.has(u.id)) continue;
+      if (!isRealName(u.displayName)) continue;
+      list.push(u.displayName);
+      if (list.length >= limit) break;
+    }
+    return list;
+  }
+
+  record(channelId, { id, role, author, text, ts = null }) {
     if (!text) return;
+    const stamp = Number.isFinite(ts) ? ts : Date.now();
     const arr = this._bucket(channelId);
     if (id) {
       const existing = arr.find((m) => m.id === id);
@@ -434,7 +451,7 @@ export class ChannelContextStore {
         return;
       }
     }
-    arr.push({ id: id || null, role, author: author || null, text });
+    arr.push({ id: id || null, role, author: author || null, text, ts: stamp });
     while (arr.length > this.maxMessages * 3) arr.shift();
   }
 
@@ -455,7 +472,9 @@ export class ChannelContextStore {
       }
     }
 
-    const recent = arr.slice(-this.maxMessages);
+    const now = Date.now();
+    const fresh = arr.filter((m) => m.id === targetMessageId || !m.ts || now - m.ts <= this.ttlMs);
+    const recent = fresh.slice(-this.maxMessages);
     while (recent.length > 0 && recent[recent.length - 1].role === "assistant") {
       recent.pop();
     }
@@ -507,7 +526,7 @@ export class ChannelContextStore {
         });
       } else {
         const target = g.items[g.items.length - 1];
-        const bg = g.items.slice(0, -1);
+        const bg = g.items.slice(0, -1).filter((x) => !x.ts || now - x.ts <= this.bgTtlMs);
         const targetAuthor = target.author || "user";
         if (bg.length > 0) {
           const bgLines = bg.map((x) => `- ${x.author || "user"}: ${x.text}`).join("\n");
