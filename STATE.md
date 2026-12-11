@@ -1,9 +1,10 @@
 # STATE.md — local-llm-stack
-Next: Phase 0 Step 1 — Bundle a zero-truncation audit of all discord/ source files (strictly excluding .env/secrets) plus llm/llmctl.py, llm/manifest.json, git status, and recent git log into /sdcard/Download/audit/, and ask the owner focused plain-English questions on the exact Discord bugs and unwanted behaviors before deciding drop-list + refactor vs. rebuild.
+Next: Phase 0 Step 1 — Wipe and rebuild /sdcard/Download/audit/ with a zero-truncation audit of all discord/ source files (strictly excluding .env/secrets) plus llm/llmctl.py, llm/manifest.json, git status, and recent git log (logging via fail-safe trap to .cache/ + /sdcard/Download/out-local-llm-stack.txt), and ask the owner focused plain-English questions on the exact Discord bugs and unwanted behaviors before deciding drop-list + refactor vs. rebuild.
 
 ## Setup, Targets & Pins
 - **Repo:** `~/local-llm-stack` (branch `dev`, default `main`) = `https://github.com/cozmicat123/local-llm-stack` (private)
 - **Pack output:** `/sdcard/Download/pack-local-llm-stack.txt` (generated via `./pack.sh`)
+- **Rolling log output:** `/sdcard/Download/out-local-llm-stack.txt`
 - **Dev machine:** OnePlus 12 (`CPH2573`), YAAP Vanilla Android 17 (SDK 37, no GApps), unrooted Termux-only, daily KProfiles: Battery.
 - **Project target:** Personal — this exact OnePlus 12 (`SM8650`, Adreno 750, Hexagon CDSP HTP v75).
 - **Verified Pins:**
@@ -39,4 +40,4 @@ Next: Phase 0 Step 1 — Bundle a zero-truncation audit of all discord/ source f
 - **Open items / Untested:** Zero-truncation audit of current `discord/` tree + live logs, owner symptom interview, and Phase 0 Go/No-Go sign-off.
 
 ## Log
-- 2026-12-12: Switched repo to `agent-kit` templates on branch `dev`; locked verified `llm/` baseline to avoid redundant re-testing and focused Phase 0 on auditing/reworking `discord/`.
+- 2026-12-12: Switched repo to latest `agent-kit` templates on branch `dev`; locked verified `llm/` baseline to avoid redundant re-testing and focused Phase 0 on auditing/reworking `discord/`.
