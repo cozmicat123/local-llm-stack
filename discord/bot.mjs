@@ -8,14 +8,9 @@ import { LocalLlmClient } from "./lib/llm_client.mjs";
 import { checkThermalGate } from "./lib/thermal.mjs";
 import {
   ChannelContextStore,
-  detectRefusal,
-  extractCustomEmojiNames,
   normalizeDiscordText,
-  parseModelActions,
-  resolveAuthorName,
-  resolveOutgoingEmojis,
+  resolveAuthorHandle,
   resolveOutgoingMentions,
-  selectRelevantEmojis,
   stripEchoedSpeakerPrefix,
 } from "./lib/context.mjs";
 
@@ -37,18 +32,14 @@ function createLogger(levelName = "info") {
   };
 }
 
-// Mirrors Aegires Crypto.looksEncrypted prefix check so we never feed E2EE ciphertext to the LLM.
+// Mirrors Aegires Crypto.looksEncrypted prefix check so E2EE ciphertext never enters LLM context.
 function looksEncrypted(text) {
   if (!text) return false;
   return text.startsWith("AEG1:") || text.startsWith("aeg1:");
 }
 
-function userExplicitlyAskedReaction(text) {
-  return /\b(?:react|add\s+a?\s*reaction)\b/i.test(String(text || ""));
-}
-
-function userExplicitlyAskedMention(text) {
-  return /\b(?:mention|ping|tag)\b/i.test(String(text || ""));
+function getReplyToId(msg) {
+  return msg?.message_reference?.message_id || msg?.referenced_message?.id || null;
 }
 
 export class DiscordLlmBridge {
@@ -61,18 +52,16 @@ export class DiscordLlmBridge {
     this.gateway = null;
 
     this.selfUserId = cfg.tokenUserId;
-    this.selfDisplayName = null;
     this.selfUsername = null;
     this.selfNames = [];
-    this.hasNitro = false;
+    // Static per-process system prompt for maximal KV-cache prefix reuse
+    this.systemPrompt = this._composeStaticSystemPrompt();
+
     this.channelGuildMap = new Map();
-    this.guildEmojis = new Map();
     this.seenMessageIds = new Set();
     this.sentMessageIds = new Set();
-    this.ignoredNoticeIds = new Set();
     this.lastChannelReplyAt = new Map();
     this.lastUserReplyAt = new Map();
-    this.lastReactionAt = new Map();
     this.thermalPausedUntil = 0;
 
     this.queue = [];
@@ -80,25 +69,15 @@ export class DiscordLlmBridge {
     this.stopping = false;
   }
 
-  _isSystemNoticeText(text) {
-    const clean = String(text || "").trim();
-    if (!clean) return false;
-    const notices = [this.cfg.notify.blockMessage, this.cfg.notify.errorMessage]
-      .filter(Boolean)
-      .map((s) => s.trim());
-    if (notices.some((n) => clean === n || clean.startsWith(`${n} (`))) return true;
-    const refPrefix = this.cfg.notify.refusalPrefix?.trim();
-    if (refPrefix && clean.startsWith(refPrefix)) return true;
-    return false;
-  }
-
-  _rememberIgnoredNoticeId(id) {
-    if (!id) return;
-    this.ignoredNoticeIds.add(id);
-    if (this.ignoredNoticeIds.size > 200) {
-      const oldest = this.ignoredNoticeIds.values().next().value;
-      if (oldest) this.ignoredNoticeIds.delete(oldest);
+  _composeStaticSystemPrompt() {
+    const tail = ["Never copy usernames or reply prefixes into your reply."];
+    if (this.cfg.allowMentions) {
+      tail.push("To ping another user, write @username (never ping the person you are replying to).");
     }
+    if (this.selfUsername) {
+      tail.push(`Your Discord handle is @${this.selfUsername}.`);
+    }
+    return `${this.cfg.llm.systemPrompt.trim()}\n${tail.join(" ")}`;
   }
 
   async check() {
@@ -110,9 +89,10 @@ export class DiscordLlmBridge {
       token_user_id: this.cfg.tokenUserId,
       channels: this.cfg.channels,
       trigger_mode: this.cfg.triggerMode,
+      allow_mentions: this.cfg.allowMentions,
       dry_run: this.cfg.dryRun,
-      features: this.cfg.features,
       llm_base_url: this.cfg.llm.baseUrl,
+      llm_max_tokens: this.cfg.llm.maxTokens,
       llm_health: llmHealth,
       thermal,
     };
@@ -134,20 +114,17 @@ export class DiscordLlmBridge {
 
     const me = await this.api.fetchCurrentUser();
     if (me?.id) this.selfUserId = me.id;
-    this.selfDisplayName = me?.global_name || me?.username || null;
     this.selfUsername = me?.username || null;
     this.selfNames = [me?.global_name, me?.username].filter(Boolean);
-    this.hasNitro = Number(me?.premium_type || 0) > 0;
+    this.systemPrompt = this._composeStaticSystemPrompt();
     this.log.info("discord_auth_ok", {
       selfUserId: this.selfUserId,
-      username: me?.username || null,
-      hasNitro: this.hasNitro,
+      username: this.selfUsername,
       channels: this.cfg.channels.length,
       triggerMode: this.cfg.triggerMode,
       dryRun: this.cfg.dryRun,
     });
 
-    const fetchedGuilds = new Set();
     for (const chId of this.cfg.channels) {
       try {
         const meta = await this.api.fetchChannel(chId);
@@ -159,14 +136,6 @@ export class DiscordLlmBridge {
           type: meta?.type ?? null,
           name: meta?.name ?? null,
         });
-        if (
-          guildId &&
-          !fetchedGuilds.has(guildId) &&
-          (this.cfg.features.allowCustomEmojis || this.cfg.features.allowReactions)
-        ) {
-          fetchedGuilds.add(guildId);
-          await this._loadGuildEmojis(guildId);
-        }
         if (this.cfg.context.seedLimit > 0) {
           await this._seedChannel(chId);
         }
@@ -211,24 +180,6 @@ export class DiscordLlmBridge {
     this.gateway.connect();
   }
 
-  async _loadGuildEmojis(guildId) {
-    try {
-      const list = await this.api.fetchGuildEmojis(guildId);
-      if (!Array.isArray(list)) return;
-      const map = new Map();
-      for (const e of list) {
-        if (!e?.id || !e?.name || e.available === false) continue;
-        const animated = Boolean(e.animated);
-        if (animated && !this.hasNitro) continue;
-        map.set(e.name.toLowerCase(), { id: String(e.id), name: String(e.name), animated });
-      }
-      this.guildEmojis.set(guildId, map);
-      this.log.info("guild_emojis_loaded", { guildId, usable: map.size, total: list.length });
-    } catch (err) {
-      this.log.warn("guild_emojis_failed", { guildId, error: err.message });
-    }
-  }
-
   async _seedChannel(channelId) {
     try {
       const msgs = await this.api.fetchMessages(channelId, this.cfg.context.seedLimit);
@@ -237,8 +188,6 @@ export class DiscordLlmBridge {
         this.context.rememberMessageUsers(channelId, m, this.selfUserId);
         if (!m?.content || looksEncrypted(m.content)) continue;
         const isSelf = m.author?.id === this.selfUserId;
-        if (isSelf && this._isSystemNoticeText(m.content)) continue;
-        this.context.rememberEmojis(channelId, extractCustomEmojiNames(m.content));
         const text = normalizeDiscordText(m.content, m, this.selfUserId, {
           participants: this.context.getParticipants(channelId),
           maxChars: this.cfg.context.maxMsgChars,
@@ -249,8 +198,9 @@ export class DiscordLlmBridge {
         this.context.record(channelId, {
           id: m.id,
           role: isSelf ? "assistant" : "user",
-          author: isSelf ? null : resolveAuthorName(m),
+          author: isSelf ? null : resolveAuthorHandle(m),
           text,
+          replyToId: getReplyToId(m),
           ts: Number.isFinite(parsedTs) ? parsedTs : Date.now(),
         });
       }
@@ -260,108 +210,33 @@ export class DiscordLlmBridge {
     }
   }
 
-  _buildSystemPrompt(job) {
-    const parts = [this.cfg.llm.systemPrompt.trim()];
-    const rules = [
-      "Reply ONLY to the latest message; only use recent chat if it directly relates to it. Never copy sender names or prefixes into your reply.",
-    ];
-    if (this.selfDisplayName || this.selfUsername) {
-      const idLabel =
-        this.selfDisplayName && this.selfUsername && this.selfDisplayName !== this.selfUsername
-          ? `${this.selfDisplayName} (username: ${this.selfUsername})`
-          : this.selfDisplayName || this.selfUsername;
-      rules.push(`Your Discord name is ${idLabel}.`);
-    }
-
-    if (this.cfg.features.allowMentions) {
-      rules.push("To ping another user, write @ExactName (never ping the person you are replying to).");
-      if (job.askedMention) {
-        const roster = this.context.getMentionableUsers(job.channelId, {
-          excludeIds: [this.selfUserId, job.authorId],
-          limit: 8,
-        });
-        if (roster.length > 0) {
-          rules.push(
-            `Users in this channel you can @mention (pick from these exact names, never invent one): ${roster.map((n) => `@${n}`).join(", ")}.`
-          );
-        }
-      }
-    }
-
-    const emojiMap = job.guildId ? this.guildEmojis.get(job.guildId) : null;
-    if (this.cfg.features.allowCustomEmojis && emojiMap && this.cfg.features.maxPromptEmojis > 0) {
-      const relevant = selectRelevantEmojis({
-        emojiMap,
-        recentEmojiNames: this.context.getRecentEmojis(job.channelId),
-        triggerText: job.triggerText,
-        favoriteEmojis: this.cfg.features.favoriteEmojis,
-        maxCount: this.cfg.features.maxPromptEmojis,
-      });
-      if (relevant.length > 0) {
-        const list = relevant.map((e) => `:${e.name}:`).join(" ");
-        rules.push(`Optional server emojis (only if relevant): ${list}`);
-      }
-    }
-
-    if (this.cfg.features.allowReactions && job.askedReaction) {
-      rules.push(
-        "The user asked for a Discord reaction. Add <<react:EMOJI>> at the end of your reply (example: done <<react:💀>>)."
-      );
-    }
-
-    parts.push(rules.join(" "));
-    return parts.join("\n");
-  }
-
-  async _safeReact(channelId, messageId, emoji) {
-    if (!emoji || !channelId || !messageId || this.cfg.dryRun) return false;
-    try {
-      await this.api.addReaction(channelId, messageId, emoji);
-      return true;
-    } catch (err) {
-      if (err instanceof HttpError && err.isUnknownMessage) {
-        this.log.debug("discord_react_deleted_msg", { channelId, messageId, emoji });
-        return false;
-      }
-      this.log.warn("discord_react_error", { channelId, messageId, emoji, error: err.message });
-      return false;
-    }
-  }
-
-  async _notifyFailure(job, { reaction, message, logEvent, details }) {
-    this.log.warn(logEvent, { channelId: job.channelId, messageId: job.messageId, ...details });
-    if (this.cfg.dryRun) return;
-    if (reaction) {
-      await this._safeReact(job.channelId, job.messageId, reaction);
-    }
-    if (message) {
-      try {
-        const sent = await this.api.sendMessage(job.channelId, message, {
-          replyToMessageId: this.cfg.replyReference ? job.messageId : null,
-          replyToGuildId: this.cfg.replyReference ? job.guildId : null,
-          allowedMentions: { parse: [], replied_user: false },
-        });
-        for (const s of sent || []) {
-          if (s?.id) this._rememberIgnoredNoticeId(s.id);
-        }
-      } catch (err) {
-        if (err instanceof HttpError && err.isUnknownMessage) {
-          this.log.debug("notify_deleted_msg_skip", { channelId: job.channelId, messageId: job.messageId });
-          return;
-        }
-        this.log.warn("notify_send_error", { channelId: job.channelId, error: err.message });
-      }
-    }
+  _recordReferencedIfMissing(channelId, refMsg) {
+    if (!refMsg?.id || this.context.hasMessage(channelId, refMsg.id)) return;
+    if (!refMsg.content || looksEncrypted(refMsg.content)) return;
+    this.context.rememberMessageUsers(channelId, refMsg, this.selfUserId);
+    const isSelf = refMsg.author?.id === this.selfUserId;
+    const text = normalizeDiscordText(refMsg.content, refMsg, this.selfUserId, {
+      participants: this.context.getParticipants(channelId),
+      maxChars: this.cfg.context.maxMsgChars,
+    });
+    if (!text) return;
+    const parsedTs = refMsg.timestamp ? Date.parse(refMsg.timestamp) : NaN;
+    this.context.record(channelId, {
+      id: refMsg.id,
+      role: isSelf ? "assistant" : "user",
+      author: isSelf ? null : resolveAuthorHandle(refMsg),
+      text,
+      replyToId: getReplyToId(refMsg),
+      ts: Number.isFinite(parsedTs) ? parsedTs : Date.now(),
+    });
   }
 
   _onMessageUpdate(d) {
     const chId = d.channel_id;
     if (!chId || !this.cfg.channelSet.has(chId) || !d.content) return;
-    if (d.id && this.ignoredNoticeIds.has(d.id)) return;
     this.context.rememberMessageUsers(chId, d, this.selfUserId);
     if (looksEncrypted(d.content)) return;
     const isSelf = d.author?.id === this.selfUserId;
-    if (isSelf && this._isSystemNoticeText(d.content)) return;
     const text = normalizeDiscordText(d.content, d, this.selfUserId, {
       participants: this.context.getParticipants(chId),
       maxChars: this.cfg.context.maxMsgChars,
@@ -370,8 +245,9 @@ export class DiscordLlmBridge {
     this.context.record(chId, {
       id: d.id,
       role: isSelf ? "assistant" : "user",
-      author: isSelf ? null : resolveAuthorName(d),
+      author: isSelf ? null : resolveAuthorHandle(d),
       text,
+      replyToId: getReplyToId(d),
     });
   }
 
@@ -398,7 +274,7 @@ export class DiscordLlmBridge {
 
     const mentioned =
       Array.isArray(msg.mentions) && msg.mentions.some((u) => u?.id === this.selfUserId);
-    const refId = msg?.message_reference?.message_id || msg?.referenced_message?.id || null;
+    const refId = getReplyToId(msg);
     const repliedToSelf =
       msg?.referenced_message?.author?.id === this.selfUserId ||
       Boolean(refId && this.sentMessageIds.has(refId));
@@ -412,6 +288,17 @@ export class DiscordLlmBridge {
       const oldest = this.sentMessageIds.values().next().value;
       if (oldest) this.sentMessageIds.delete(oldest);
     }
+  }
+
+  _rememberSeenId(id) {
+    if (!id) return false;
+    if (this.seenMessageIds.has(id)) return true;
+    this.seenMessageIds.add(id);
+    if (this.seenMessageIds.size > 500) {
+      const oldest = this.seenMessageIds.values().next().value;
+      if (oldest) this.seenMessageIds.delete(oldest);
+    }
+    return false;
   }
 
   _onMemberListUpdate(d) {
@@ -439,17 +326,6 @@ export class DiscordLlmBridge {
     }
   }
 
-  _rememberSeenId(id) {
-    if (!id) return false;
-    if (this.seenMessageIds.has(id)) return true;
-    this.seenMessageIds.add(id);
-    if (this.seenMessageIds.size > 500) {
-      const oldest = this.seenMessageIds.values().next().value;
-      if (oldest) this.seenMessageIds.delete(oldest);
-    }
-    return false;
-  }
-
   _onMessageCreate(msg) {
     const chId = msg.channel_id;
     if (!chId || !this.cfg.channelSet.has(chId)) return;
@@ -463,24 +339,27 @@ export class DiscordLlmBridge {
     const raw = String(msg.content || "").trim();
     if (!raw || looksEncrypted(raw)) return;
 
+    const replyToId = getReplyToId(msg);
+
     if (authorId === this.selfUserId) {
       if (msg.member?.nick && !this.selfNames.includes(msg.member.nick)) {
         this.selfNames.push(msg.member.nick);
-      }
-      if ((msg.id && this.ignoredNoticeIds.has(msg.id)) || this._isSystemNoticeText(raw)) {
-        return;
       }
       const selfText = normalizeDiscordText(raw, msg, this.selfUserId, {
         participants: this.context.getParticipants(chId),
         maxChars: this.cfg.context.maxMsgChars,
       });
-      if (selfText) this.context.record(chId, { id: msg.id, role: "assistant", text: selfText });
+      if (selfText) {
+        this.context.record(chId, { id: msg.id, role: "assistant", text: selfText, replyToId });
+      }
       return;
     }
 
     if (!this.cfg.allowBots && (msg.author?.bot || msg.webhook_id)) return;
 
-    this.context.rememberEmojis(chId, extractCustomEmojiNames(raw));
+    if (msg.referenced_message) {
+      this._recordReferencedIfMissing(chId, msg.referenced_message);
+    }
 
     let cleanText = normalizeDiscordText(raw, msg, this.selfUserId, {
       participants: this.context.getParticipants(chId),
@@ -489,27 +368,21 @@ export class DiscordLlmBridge {
     if (this.cfg.triggerMode === "prefix" && cleanText.startsWith(this.cfg.prefix)) {
       cleanText = cleanText.slice(this.cfg.prefix.length).trim();
     }
-    if (!cleanText) return;
-
-    const authorName = resolveAuthorName(msg);
-    let contextText = cleanText;
-    const refMsg = msg.referenced_message;
-    // Only inline a quoted snippet when replying to a third party (our own replies are already in assistant history)
-    if (
-      refMsg?.content &&
-      refMsg.author?.id !== this.selfUserId &&
-      !looksEncrypted(refMsg.content)
-    ) {
-      const refAuthor = resolveAuthorName(refMsg);
-      const refSnippet = String(refMsg.content).replace(/\s+/g, " ").slice(0, 100);
-      contextText = `(replying to ${refAuthor}: "${refSnippet}") ${cleanText}`;
+    if (!cleanText) {
+      if (replyToId && this._shouldRespond(msg)) {
+        cleanText = "(pinged)";
+      } else {
+        return;
+      }
     }
 
+    const authorHandle = resolveAuthorHandle(msg);
     this.context.record(chId, {
       id: msg.id,
       role: "user",
-      author: authorName,
-      text: contextText,
+      author: authorHandle,
+      text: cleanText,
+      replyToId,
     });
 
     if (!this._shouldRespond(msg)) return;
@@ -537,14 +410,10 @@ export class DiscordLlmBridge {
       guildId: msg.guild_id || this.channelGuildMap.get(chId) || null,
       messageId: msg.id,
       authorId,
-      authorName,
-      triggerText: cleanText,
-      askedReaction: userExplicitlyAskedReaction(cleanText),
-      askedMention: userExplicitlyAskedMention(cleanText),
+      authorHandle,
       enqueuedAt: now,
     };
 
-    // Coalesce pending jobs per channel so bursts never pile up stale replies
     const existingIdx = this.queue.findIndex((j) => j.channelId === chId);
     if (existingIdx >= 0) {
       this.queue[existingIdx] = job;
@@ -578,11 +447,10 @@ export class DiscordLlmBridge {
         }
 
         if (Date.now() < this.thermalPausedUntil) {
-          await this._notifyFailure(job, {
-            reaction: this.cfg.notify.onThermal ? this.cfg.notify.thermalReaction : null,
-            message: null,
-            logEvent: "thermal_cooldown_skip",
-            details: { remainingMs: this.thermalPausedUntil - Date.now() },
+          this.log.warn("thermal_cooldown_skip", {
+            channelId: job.channelId,
+            messageId: job.messageId,
+            remainingMs: this.thermalPausedUntil - Date.now(),
           });
           continue;
         }
@@ -590,17 +458,16 @@ export class DiscordLlmBridge {
         const gate = checkThermalGate(this.cfg.thermal);
         if (!gate.ok) {
           this.thermalPausedUntil = Date.now() + this.cfg.thermal.cooldownMs;
-          await this._notifyFailure(job, {
-            reaction: this.cfg.notify.onThermal ? this.cfg.notify.thermalReaction : null,
-            message: null,
-            logEvent: "thermal_gate_tripped",
-            details: { reason: gate.reason, pauseMs: this.cfg.thermal.cooldownMs },
+          this.log.warn("thermal_gate_tripped", {
+            channelId: job.channelId,
+            messageId: job.messageId,
+            reason: gate.reason,
+            pauseMs: this.cfg.thermal.cooldownMs,
           });
           continue;
         }
 
-        const systemPrompt = this._buildSystemPrompt(job);
-        const messages = this.context.buildPromptMessages(job.channelId, systemPrompt, {
+        const messages = this.context.buildPromptMessages(job.channelId, this.systemPrompt, {
           targetMessageId: job.messageId,
         });
         if (messages.length < 2) {
@@ -616,68 +483,32 @@ export class DiscordLlmBridge {
         try {
           result = await this.llm.chat(messages);
         } catch (err) {
-          await this._notifyFailure(job, {
-            reaction: this.cfg.notify.onError ? this.cfg.notify.errorReaction : null,
-            message: this.cfg.notify.onError ? this.cfg.notify.errorMessage : null,
-            logEvent: "llm_error",
-            details: { error: err.message },
-          });
-          continue;
-        }
-
-        const emojiMap = job.guildId ? this.guildEmojis.get(job.guildId) : null;
-        const allowReactNow = this.cfg.features.allowReactions && job.askedReaction;
-
-        const parsed = parseModelActions(result.content, emojiMap, {
-          allowReactions: allowReactNow,
-          maxReactions: this.cfg.features.maxReactionsPerMsg,
-        });
-
-        let finalText = stripEchoedSpeakerPrefix(parsed.text, {
-          authorNames: [job.authorName, ...this.context.getUserAliases(job.channelId, job.authorId)],
-          selfNames: this.selfNames,
-        });
-        const reactions = parsed.reactions;
-
-        if (!finalText && reactions.length === 0) {
-          await this._notifyFailure(job, {
-            reaction: this.cfg.notify.onError ? this.cfg.notify.errorReaction : null,
-            message: this.cfg.notify.onError ? this.cfg.notify.errorMessage : null,
-            logEvent: "llm_empty_reply",
-            details: { elapsedMs: result.elapsedMs },
-          });
-          continue;
-        }
-
-        const refusal = detectRefusal(finalText);
-        if (refusal.refused) {
-          this.log.warn("llm_refusal_detected", {
+          this.log.warn("llm_error", {
             channelId: job.channelId,
             messageId: job.messageId,
-            pattern: refusal.pattern,
-            preview: finalText.slice(0, 120),
+            error: err.message,
           });
-          if (this.cfg.notify.onRefusal) {
-            if (this.cfg.notify.refusalReaction && !reactions.includes(this.cfg.notify.refusalReaction)) {
-              reactions.unshift(this.cfg.notify.refusalReaction);
-            }
-            if (this.cfg.notify.refusalPrefix && !finalText.startsWith(this.cfg.notify.refusalPrefix)) {
-              finalText = `${this.cfg.notify.refusalPrefix}${finalText}`;
-            }
-          }
+          continue;
         }
 
-        if (finalText) {
-          if (this.cfg.features.allowMentions) {
-            finalText = resolveOutgoingMentions(finalText, this.context.getParticipants(job.channelId), {
-              skipUserId: this.cfg.replyReference ? job.authorId : null,
-            });
-          }
-          if (this.cfg.features.allowCustomEmojis && emojiMap) {
-            finalText = resolveOutgoingEmojis(finalText, emojiMap, {
-              maxCustomEmojis: this.cfg.features.maxOutputEmojis,
-            });
-          }
+        let finalText = stripEchoedSpeakerPrefix(result.content, {
+          authorNames: [job.authorHandle, ...this.context.getUserAliases(job.channelId, job.authorId)],
+          selfNames: this.selfNames,
+        });
+
+        if (finalText && this.cfg.allowMentions) {
+          finalText = resolveOutgoingMentions(finalText, this.context.getParticipants(job.channelId), {
+            skipUserId: this.cfg.replyReference ? job.authorId : null,
+          });
+        }
+
+        if (!finalText) {
+          this.log.warn("llm_empty_reply", {
+            channelId: job.channelId,
+            messageId: job.messageId,
+            elapsedMs: result.elapsedMs,
+          });
+          continue;
         }
 
         this.lastChannelReplyAt.set(job.channelId, Date.now());
@@ -688,37 +519,15 @@ export class DiscordLlmBridge {
             channelId: job.channelId,
             replyTo: job.messageId,
             elapsedMs: result.elapsedMs,
+            promptTokens: result.promptTokens,
             completionTokens: result.completionTokens,
-            reactions,
-            refused: refusal.refused,
             content: finalText,
           });
-          if (finalText && !refusal.refused) {
-            this.context.record(job.channelId, {
-              id: `dry-${Date.now()}`,
-              role: "assistant",
-              text: finalText,
-            });
-          }
-          continue;
-        }
-
-        let reactedCount = 0;
-        for (const rEmoji of reactions) {
-          if (await this._safeReact(job.channelId, job.messageId, rEmoji)) {
-            reactedCount++;
-            this.lastReactionAt.set(job.channelId, Date.now());
-          }
-        }
-
-        if (!finalText) {
-          this.log.info("reaction_only_sent", {
-            channelId: job.channelId,
-            messageId: job.messageId,
-            reactions,
-            reactedCount,
-            elapsedMs: result.elapsedMs,
-            temps: gate.temps,
+          this.context.record(job.channelId, {
+            id: `dry-${Date.now()}`,
+            role: "assistant",
+            text: finalText,
+            replyToId: job.messageId,
           });
           continue;
         }
@@ -732,28 +541,20 @@ export class DiscordLlmBridge {
           for (const s of sent || []) {
             if (s?.id) this._rememberSentId(s.id);
           }
-          if (refusal.refused) {
-            // Never record refusals in context so future turns don't mimic refusal phrasing
-            for (const s of sent || []) {
-              if (s?.id) this._rememberIgnoredNoticeId(s.id);
-            }
-          } else {
-            this.context.record(job.channelId, {
-              id: firstId,
-              role: "assistant",
-              text:
-                normalizeDiscordText(finalText, null, this.selfUserId, {
-                  participants: this.context.getParticipants(job.channelId),
-                  maxChars: this.cfg.context.maxMsgChars,
-                }) || finalText,
-            });
-          }
+          this.context.record(job.channelId, {
+            id: firstId,
+            role: "assistant",
+            text:
+              normalizeDiscordText(finalText, null, this.selfUserId, {
+                participants: this.context.getParticipants(job.channelId),
+                maxChars: this.cfg.context.maxMsgChars,
+              }) || finalText,
+            replyToId: job.messageId,
+          });
           this.log.info("reply_sent", {
             channelId: job.channelId,
             sentId: firstId,
             chunks: sent.length,
-            reactions: reactedCount,
-            refused: refusal.refused,
             elapsedMs: result.elapsedMs,
             promptTokens: result.promptTokens,
             completionTokens: result.completionTokens,
@@ -768,21 +569,12 @@ export class DiscordLlmBridge {
             continue;
           }
           const isAutoMod = err instanceof HttpError && err.isAutoModBlock;
-          const isBlocked = isAutoMod || (err instanceof HttpError && (err.status === 400 || err.status === 403));
-          const notice = isAutoMod
-            ? this.cfg.notify.blockMessage
-            : isBlocked
-              ? `${this.cfg.notify.blockMessage} (HTTP ${err.status})`
-              : this.cfg.notify.errorMessage;
-          await this._notifyFailure(job, {
-            reaction: this.cfg.notify.onBlock ? this.cfg.notify.blockReaction : null,
-            message: this.cfg.notify.onBlock ? notice : null,
-            logEvent: isAutoMod ? "discord_automod_blocked" : "discord_send_error",
-            details: {
-              status: err instanceof HttpError ? err.status : null,
-              discordCode: err instanceof HttpError ? err.discordCode : null,
-              error: err.message,
-            },
+          this.log.warn(isAutoMod ? "discord_automod_blocked" : "discord_send_error", {
+            channelId: job.channelId,
+            messageId: job.messageId,
+            status: err instanceof HttpError ? err.status : null,
+            discordCode: err instanceof HttpError ? err.discordCode : null,
+            error: err.message,
           });
         }
       }
