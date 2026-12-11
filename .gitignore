@@ -28,3 +28,6 @@ __pycache__/
 
 discord/.run/
 discord/.env
+*.env.local
+pack-*.txt
+.pack.tmp.*

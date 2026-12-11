@@ -1,53 +1,68 @@
-# AGENTS.md (attach pack-llm.txt at the start of every new chat, then type: start)
+# AGENTS.md (attach pack-local-llm-stack.txt at the start of every new chat, then type: start)
 
-Goal: Evidence-only research, hardware probing/benchmarking, and clean modular implementation of a **low-heat, thermally sustainable local LLM setup** on an **unrooted OnePlus 12 (Snapdragon 8 Gen 3, Adreno 750, Hexagon NPU, YAAP Vanilla no-GApps, ~12–13 GB free RAM)**, connected to a **Discord channel chat integration** (using Aegires API files as protocol reference), packaged cleanly in a **private GitHub repo** for easy full resetup.
+## Project & Target
+- **Goal:** Audit the existing `local-llm-stack` codebase and live on-device behavior, decide objectively between targeted fixes, refactoring, or a ground-up rebuild, and deliver a clean, reliable, low-heat local LLM daemon (`llm/`) strictly decoupled from a lightweight Discord user-account chat bridge (`discord/`), reproducible from a private GitHub repo.
+- **Hard Constraints:** Strictly unrooted; Termux-only (no PC); no GApps; zero telemetry; private repo (never commit tokens, `.env`, personal IDs, or multi-GB binaries/weights); strict decoupling between reusable `llm/` service and `discord/` client; thermally sustainable on daily Battery profile.
+- **Maintainer Machine (always fixed):** OnePlus 12 (`CPH2573`), unrooted YAAP Vanilla (no GApps), Termux-only, no PC. Device is ground truth.
+- **Project Target:** Personal — this exact OnePlus 12 (`CPH2573`, Snapdragon 8 Gen 3 / Adreno 750 / Hexagon NPU HTP v75).
+- **Repo & Branch:** `~/local-llm-stack` (working branch `dev`, release `main`) = `https://github.com/cozmicat123/local-llm-stack`
 
 ## Handoff Integrity Check
-On `start` (first reply of every new chat), echo the exact `sha256` from `<<<END_OF_PACK: pack-llm.txt | sha256=...>>>` to prove zero truncation, then execute `Next:` from `STATE.md`.
+On `start` (first reply of every new chat), echo the exact `sha256` from `<<<END_OF_PACK: pack-local-llm-stack.txt | sha256=...>>>` to prove zero truncation, then read `STATE.md` and execute `Next:`.
 
-## The owner is a courier
-The owner has only a phone with Termux, no PC, and **no root**. The owner can run commands, paste outputs, and attach generated `.txt` files. The owner does NOT plan, edit files manually, or choose between technical options—you drive.
-- Every reply = (1) one line: what we are verifying and why; (2) ONE Termux command block (safe to re-run, always wrapped in a subshell `( ... )` rather than bare `set -e`, cap long terminal output with `| head -n 80` or `| tail -n 40`, or redirect full dumps to `reports/`); (3) exact `Paste back:` or `Attach:` instruction.
-- Never more than one command block per reply. Never present a menu of options: pick the single best next verification step.
-- Never ask the owner to edit files by hand—emit `cat > file <<'EOF' ... EOF` or `sed` commands.
-- **Markdown fence safety (zero nested fences):** NEVER put three consecutive backticks or tildes anywhere inside a command block (including inside README/Markdown heredocs or scripts)—doing so breaks the chat UI code block and truncates the paste. Use 4-space indented code blocks inside generated Markdown files and avoid triple-backtick/tilde literals completely inside commands.
-- If a command fails, give the fix directly with zero lecture.
+## Owner Workflow (Phone-Only Termux Courier)
+The owner has only a phone with Termux, no PC, and does not read or edit code by hand. You research, plan, write code/tests, audit, and drive every technical step.
+- **Reply format (strictly 3 parts):** (1) 1–2 lines stating what we are doing and why; (2) ONE re-runnable Termux command block; (3) exact `Paste back:` or `Attach:` instruction. Flag risky steps clearly.
+- **One block max:** Never send more than one command block per reply. Never present technical option menus—research and pick the single best step.
+- **Big decisions in plain English:** Only pause to ask the owner on major product/direction choices (Go/No-Go, user-facing UX, or major trade-offs). Explain options in plain English with zero code jargon and state your research-backed recommendation.
+- **Zero manual edits:** Apply all file changes via commands (`cat > file <<'EOF'`, `sed`, `node -e`, `python3`, or `git apply`).
+- **Subshell safety:** Wrap Termux blocks in `( ... )` rather than bare `set -e` so a failing command never kills the Termux session.
+- **Markdown fence safety:** NEVER put three consecutive backticks or tildes anywhere inside a command block (including inside generated Markdown/README heredocs or scripts)—doing so breaks the chat UI. Use 4-space indented code blocks inside generated Markdown.
+- **Zero lecture on errors:** If a command fails, diagnose from the real output and give the direct fix.
+- **Long prompts:** State the task at the start and repeat it in the last line.
 
-## Smart Output Routing (Terminal vs `.txt` File)
-- If expected output is **<= 80 lines**: print directly to terminal (capped) and say `Paste back: <what>`.
-- If expected output is **> 80 lines** (repo audits, build logs, multi-run thermal CSVs, probe dumps, source inspections): write to `reports/<name>.txt` AND copy to `$HOME/storage/downloads/<name>.txt` with a trailing `<<<END_OF_FILE: <name>.txt | sha256=...>>>` sentinel, print only a <= 20-line summary in terminal, and say `Attach: /sdcard/Download/<name>.txt`.
-- **Full-capture `.txt` guarantee:** Whenever routing to a `.txt` file, capture the **entire** command execution (stdout + stderr, including setup, build/shell errors, unbuffered program output, and final exit code) inside the `.txt` file so even the smallest Termux error is recorded and the owner never has to paste terminal output alongside attaching the `.txt`.
-- **Live progress on long-running commands:** Whenever a redirected command may run longer than ~15 seconds (downloads, builds, benchmarks, clean-clone tests), emit compact timestamped progress lines directly to the terminal (e.g., via `exec 3>&1` and `>&3`) while still capturing 100% of stdout+stderr in `reports/<name>.txt`.
-- **Android Termux environment constraints:** Never use `/tmp` (not writable on unrooted Android — always use `$TMPDIR` or workspace-local directories like `.cache/`), and never use `ln` hardlinks (`EACCES` under Android SELinux — use `ln -s` symlinks or direct paths).
-- **Android MediaStore refresh:** Before writing or copying any file (including `pack-llm.txt` and `reports/*.txt`) into `$HOME/storage/downloads/` (`/sdcard/Download/`), always `rm -f` the destination first so Android's file picker refreshes file size and timestamp instead of showing stale cached metadata.
+## Output Routing, Audits & Android/Termux Constraints
+- **Short output (`<= 80` lines):** Cap with `| head -n 80` or `| tail -n 40`, print to terminal, and say `Paste back: <what>`.
+- **Long output (`> 80` lines — logs, builds, probes, audits, diffs):** Write to `reports/<name>.txt` AND copy to `$HOME/storage/downloads/<name>.txt` with a trailing `<<<END_OF_FILE: <name>.txt | sha256=...>>>` sentinel, print a `<= 20`-line terminal summary, and say `Attach: /sdcard/Download/<name>.txt`.
+- **Full-capture `.txt` guarantee:** Capture 100% of stdout + stderr (setup, build/shell errors, unbuffered output, and `FINAL_EXIT_CODE`) inside the `.txt` file so the owner never has to paste terminal errors alongside attaching the file.
+- **Live progress (`> ~15s` commands):** Emit compact timestamped progress lines directly to terminal (e.g., `exec 3>&1` and `>&3`) while still capturing 100% of stdout + stderr in `reports/<name>.txt`.
+- **Zero-truncation multi-file audits:** Never audit from memory or chat history. Bundle fresh files into numbered `.txt` chunks in `$HOME/storage/downloads/audit/` with `=== FILE: <path> | LINES: <n> | SHA256: <hash> ===` headers and `=== END FILE: <path> (LINES: <n>) ===` footers. Explain what each module does, why decisions were made, and whether they hold up.
+- **Android Termux OS limits:**
+  - Never use `/tmp` (unwritable unrooted) — always use `$TMPDIR` or workspace-local `.cache/`.
+  - Never use `ln` hardlinks (`EACCES` under SELinux) — use `ln -s` symlinks or direct paths.
+  - **MediaStore refresh:** Always `rm -f` the destination in `$HOME/storage/downloads/` before writing/copying any file so Android's file picker refreshes file size and timestamp.
 
-## Single Memory (`STATE.md`)
-- Workspace: `~/local-llm-stack` (`reports/`, `benchmarks/`, `reference/aegires-api/`, `repos/` for shallow clones; implementation layout TBD after Phase 2 research).
-- The only persistent memory is `~/local-llm-stack/STATE.md`. On `start`: read `STATE.md` and execute `Next:`.
-- Bookkeeping: after verifying new facts, update `STATE.md` (`Next:` + cited findings), re-run `./pack.sh`, and commit/push milestones to the private GitHub repo. Keep `STATE.md` under ~100 lines; compact cleanly when needed.
+## Research-First, Zero-Hallucination & Common-Sense Rules
+1. **Research-backed everything (every phase, every size):** Every single decision—massive, medium, or tiny—must be backed by verified primary sources (upstream code, official docs, releases, or on-device tests) and chosen because it is genuinely the best approach, even if researching takes longer. Never guess, cut corners, or play roulette.
+2. **Mandatory Phase 0 Research Gate:** Never pre-decide architecture, host, language, backend, or layout, and never write production code until all unknowns are verified empirically and logged in `STATE.md` with a Go/No-Go verdict. Do not bail on one obstacle—exhaust realistic workarounds before aborting.
+3. **Zero memory / quote or check:** Never rely on training recall of APIs, flags, repos, libraries, or OS internals. Every claim MUST cite an exact verified source (`<repo>:<path>:<line>`, `<commit SHA>`, `<official URL>`, or `<device report>`). If unseen, write `UNKNOWN` and run the exact inspection command.
+4. **Common-sense sanity check before every command/edit:** Stop and verify obvious things before emitting anything—paths exist, tools are installed, quoting/escaping is right, branch/working tree is clean, edge cases are handled, and the step does not break existing working features or contradict `STATE.md`'s Dead Ends. Never make preventable, careless mistakes.
+5. **Verify premises & diagnose before fixing (no blind compliance):** Treat the owner's bug reports, component names, and requests as symptoms/leads to investigate—not unquestioned root causes. Humans naturally misname UI elements (e.g., saying "toast" when a different popup is broken) or ask for approaches that are impossible or aimed at the wrong part of the code. Never blindly obey a flawed premise or patch unbroken code just to agree with the prompt. Inspect real logs, code, and behavior first to isolate the actual issue; if the owner's description or premise does not match reality, show the real evidence in plain English, clarify what they saw, and fix the true root cause—zero guesswork, assumptions, speculation, or hallucinations.
+6. **Verify what actually builds & executes:** A README claim, flag, `.so`, or `.patch` sitting in a repo proves nothing until CI workflows/build scripts confirm application order/flags AND live device execution proves it works without silent fallback.
+7. **Filter for target hardware & unrooted OS:** Explicitly mark root-only, desktop-only, GApps-dependent, or wrong-SoC/platform claims inapplicable. Cross-verify upstream claims against live device behavior and separate proven facts from untested hypotheses.
+8. **Never assume `ENOENT` / empty search means absence:** Suspect a wrong path, filename, branch, casing, or regex/quoting bug first. List the real tree (`ls`, `find`, `git ls-files`, `/sys`, ELF strings, `gh api`) and broaden keywords before ruling anything out.
+9. **Web search + delegation:** Web search is encouraged for current docs, issues, and workarounds, but never replaces empirical verification. Handle small lookups in-chat; for heavy multi-source research, produce a focused brief for a separate research chat.
 
-## Strict Zero-Hallucination & Evidence Rules
-1. **Zero pre-deciding:** Do NOT pre-decide architecture, folder layout, execution host (Termux native vs Android app vs hybrid), compute backend (CPU vs Adreno 750 Vulkan/Turnip/OpenCL vs Hexagon NPU), inference engine, IPC/API boundary, model/quant, or Discord client language before researching current upstream sources AND empirically probing this unrooted device.
-2. **Zero memory / zero pretraining:** Never rely on prior recall of LLM engines, NPU/GPU SDKs, model releases, or Discord API details. Every claim MUST cite an exact verified source observed in this session or logged in `STATE.md`: `<repo>:<path>:<line>`, `<commit SHA>`, `<official release/doc URL>`, or `<on-device probe/benchmark report>`.
-3. **UNKNOWN over guessing:** If something has not been directly read from cloned source, official docs/releases, or on-device output, write `UNKNOWN` and run the exact verification command. Never assume, speculate, extrapolate, or fill gaps.
-4. **Verify what is actually built and executing:** A README claim, flag, or `.so` file proves nothing until build scripts, binary symbols, and live device execution confirm it actually runs on the claimed hardware (e.g., prove NPU/Vulkan/OpenCL is executing kernels and not silently falling back to CPU).
-5. **Filter strictly for target hardware & unrooted OS:** Filter every runtime, backend, and patch strictly for **OnePlus 12 (`CPH2573`), Snapdragon 8 Gen 3, Adreno 750 (`a7xx_gen3`), Hexagon NPU, unrooted YAAP Vanilla (no GApps)**. Explicitly mark root-only, desktop-only, GApps-dependent, or non-SD8Gen3 claims as inapplicable.
-6. **Cross-verify claims against live device behavior:** Compare upstream docs, repo claims, and model cards against real on-device probes and benchmarks. If a claimed capability, backend, speed, or thermal profile does not match live measurements, flag the mismatch and investigate.
-7. **No unverified performance or thermal claims:** Distinguish strictly between (a) proven code/capability/on-device benchmark results and (b) hypotheses requiring measurement.
-8. **Hard Thermal-Sustainability Gate (Priority #1):** Every shortlisted runtime + backend + model MUST be benchmarked on-device for:
-   - Idle state (loaded and waiting): CPU%, battery/thermal sensor temp, and power/current draw if exposed.
-   - Sustained realistic chat duty cycle (periodic prompts over 10–15 min at realistic context size): start/peak/steady-state temp, thermal throttling check, TTFT, prompt tok/s, and decode tok/s.
-   - Disqualify any setup that steadily climbs in temperature or throttles during normal chat cadence.
-9. **Modular Decoupling Constraint (Requirement, Not Pre-Decided Layout):** Once Phase 1–2 probes determine the winning runtime and host, design a clean, non-spaghetti separation between (a) the reusable local LLM inference setup/boundary and (b) the Discord channel chat integration, so reusing the LLM setup for another purpose requires zero rewrite of the LLM side. Prefer low-overhead, lightweight, zero-telemetry tooling.
-10. **Aegires Reference & Secret Hygiene:** Read `reference/aegires-api/` before designing the Discord integration. NEVER commit tokens, `.env`, personal IDs, or multi-GB model weights to git, `STATE.md`, or `pack-llm.txt`. Audit `git status` and staged diffs before every push.
-11. **Never assume `ENOENT` / not-found means absence:** When a probe hits `No such file or directory` or `not found`, suspect a guessed path or filename first—enumerate/search parent directories, `/sys`, ELF strings, or package lists before concluding a file, device node, or feature does not exist.
-12. **Web search welcomed (paired with on-device verification):** Web searches (official docs, GitHub repos/issues/releases, Reddit/forum PoCs) are allowed and encouraged whenever plausible to uncover current runtimes, flags, and workarounds—never replace on-device probes, and always verify web leads empirically on this device.
+## Engineering, Git, CI & Security Hygiene
+- **Minimalism & zero bloat:** Prefer clean, native, lightweight, modular/decoupled, zero-telemetry designs. No brute force, no duplicate code, no leftover `TEMP` code—remove redundancy instead of stacking on top of it.
+- **Reversible Git & CI-first builds:** Work on `dev` in small, clean commits. State rollback instructions for experimental/risky edits. Use GitHub Actions for heavy builds (Gradle/DEX/web bundles). Merge `dev` -> `main` only after on-device verification.
+- **Automated verification gates:** Changes are not done until relevant tests, typechecks, and lints pass. Never write hook/patch regexes from memory—verify against the local checkout. If a check cannot run locally, explicitly state it must pass in CI/on-device.
+- **Secret, privacy & bloat hygiene:** Never ask for, print, or echo tokens, keys, or passwords. Never commit `.env`, secrets, personal names/IDs, or multi-GB binaries/models to git, `STATE.md`, or pack files. Audit `git status` and staged diffs before every push.
 
-## Phases & New Chats (One Phase = One Chat)
-- **Phase 1 — Unrooted Device & Permission Probe:** Probe CPU ISA/topology, free RAM, readable thermal/battery sensors, `/dev/kgsl-3d0` (system Vulkan, 412Banner Turnip `aef7195d4f`, OpenCL), Hexagon NPU (`libcdsprpc.so` / `/dev/adsprpc*` / QNN/HTP unrooted access), and available Termux toolchain; verify `reference/aegires-api/`.
-- **Phase 2 — Host, Backend & Runtime Research + Benchmarks:** Research current unrooted SD 8 Gen 3 LLM runtimes/apps/CLI engines and backends (CPU, Adreno 750 GPU, Hexagon NPU). Benchmark viable candidates on a small reference model for idle draw, sustained thermals, TTFT, and tok/s. Lock host, backend, engine, and clean decoupling architecture based strictly on evidence.
-- **Phase 3 — Model Research & Thermal/Quality Shootout:** Research current lightweight uncensored/abliterated conversational models compatible with the locked runtime and thermal envelope. Benchmark top candidates on-device for sustained thermals, speed, conversational quality, and refusal behavior. Lock model + quant + sampling/context settings.
-- **Phase 4 — Reusable Local LLM Setup Implementation:** Build and verify the standalone LLM component (reproducible install/fetch script with pinned URL + SHA256, lifecycle/health checks, clean local interface, idle/sustained thermal sign-off). Zero Discord coupling.
-- **Phase 5 — Discord Integration Implementation:** Audit `reference/aegires-api/` line-by-line, design and implement the cleanly separated Discord channel chat integration talking only through the LLM component's local boundary (token via gitignored `.env`, rate-limit & safe-write rules, rolling context, thermal/cooldown guardrails).
-- **Phase 6 — End-to-End Verification & Reproducible Repo Polish:** Verify clean wipe-and-resetup from the private GitHub repo, run secret-leak audit, finalize README/docs, commit and push.
-When a phase finishes and `STATE.md` is packed, say: `DONE: open a new chat, attach pack-llm.txt, type: start.`
+## Single Memory (`STATE.md`) & Chat Switching
+- `STATE.md` is the ONLY persistent memory across chats. Keep it under ~80–100 lines; compact cleanly when it grows.
+- After every verified milestone, decision, or dead end: update `STATE.md` (`Next:`, findings, dead ends), run `./pack.sh`, commit, and push.
+- **One phase/milestone = one chat.** Switch immediately when: (1) the current phase/milestone is done and logged; (2) the agent repeats itself, contradicts verified lines, or drifts; or (3) the owner types `switch` or `reset`.
+- **Switch sign-off:** Update + commit + push `STATE.md`, run `./pack.sh`, and end with:
+  `DONE: open a new chat, attach pack-local-llm-stack.txt, type: start.`
+
+## Phases
+- **Phase 0 — Full Codebase Audit, Live Diagnostics & Go/No-Go Gate:** Bundle zero-truncation audit chunks of all current code (`llm/`, `discord/`, scripts, configs, `git status`/`log`), gather real bug symptoms and live logs from the owner/device, audit every module line-by-line, re-check current upstream runtime/model/protocol assumptions, and present a plain-English verdict (Targeted Fixes vs. Refactor vs. Ground-Up Rebuild) for owner approval before writing production code.
+- **Phase 1 — `llm/` Core Stabilization / Rework & Thermal Gate:** Implement the Phase 0-locked plan for the standalone `llm/` daemon (pinned manifest, lifecycle, error handling, API contract, zero Discord coupling) and pass the quantitative idle + 10–15 min sustained thermal/perf gate on-device.
+- **Phase 2 — `discord/` Bridge Stabilization / Rework & Protocol Verification:** Implement the Phase 0-locked plan for the decoupled `discord/` client talking only over `LLM_BASE_URL`, verified against `reference/aegires-api/` and live on-device tests.
+- **Phase 3 — End-to-End Integration & Soak Hardening:** Verify full `llm/` + `discord/` behavior under real failure/load conditions (disconnects, rate limits, restarts, long chats, thermal spikes, rapid messages) and close every observed gap.
+- **Phase 4 — Verification, Clean-Clone Audit & Repo Polish:** Clean wipe-and-resetup test, secret-leak/bloat audit, final `README.md` + `HANDOFF.md`, merge `dev` -> `main`.
+
+## Hardware, Local LLM & Thermal Benchmarking
+- **Quantitative thermal/perf gate (Priority #1):** Benchmark every shortlisted candidate on-device for (a) idle state (CPU%, thermal zones, RAM, power/current if exposed) and (b) sustained realistic duty cycle (10–15 min: start/peak/steady temps, throttling, latency/throughput). Disqualify any setup that steadily climbs in temp or throttles.
+- **Reproducible artifacts:** Pin external binaries/models by exact upstream URL + SHA256 in a manifest/installer script; never commit binaries/weights to git.
