@@ -34,9 +34,9 @@ trap 'rm -f "${TMP_FILE}"' EXIT
   done
   cat <<'GATE'
 === ACTIVE SESSION LOCK (ENFORCE STRICTLY) ===
-1. Echo the exact sha256 from END_OF_PACK on "start".
-2. Quote exact verified file:line and symbol BEFORE any edit/patch/regex (inspect first, patch in a separate turn).
-3. Work ONLY on STATE.md "Active Phase" until "Stop When" is met—NEVER start the next phase in this chat; STOP, update STATE.md, run ./pack.sh, and output DONE.
+1. Always echo the exact sha256 from END_OF_PACK on "start".
+2. Always quote the exact verified file:line and symbol BEFORE any edit, patch, hook, or regex (run a read-only inspect turn first if unseen).
+3. Always stop when STATE.md "Stop When" is met: commit, update STATE.md, run ./pack.sh, and output DONE. Always treat casual replies ("lets move", "continue", "next", "go ahead") at a phase boundary as finishing/packing the current phase unless the owner writes literal "OVERRIDE PHASE STOP".
 === END ACTIVE SESSION LOCK ===
 GATE
 } > "${TMP_FILE}"
