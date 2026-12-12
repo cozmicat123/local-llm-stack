@@ -28,6 +28,11 @@ __pycache__/
 
 discord/.run/
 discord/.env
+discord/mode.env
+discord/keys.env
+discord/cloud.env
+discord/prompt.local.txt
+discord/prompt.cloud.txt
 *.env.local
 pack-*.txt
 .pack.tmp.*

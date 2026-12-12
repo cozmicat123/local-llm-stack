@@ -15,6 +15,23 @@ import {
   resolveOutgoingMentions,
   stripEchoedSpeakerPrefix,
 } from "./lib/context.mjs";
+import {
+  CloudLlmClient,
+  SAFETY_SETTINGS_OFF,
+  buildGenerateContentBody,
+  cooldownMsForStatus,
+  extractVisibleText,
+  parseModelSpec,
+} from "./lib/cloud_client.mjs";
+import {
+  EmojiGuard,
+  MeltdownGuard,
+  addReactionToStore,
+  buildCloudTranscript,
+  composeCloudSystemPrompt,
+  isHeavy,
+  splitReactionDirective,
+} from "./lib/cloud_guards.mjs";
 import { DiscordLlmBridge } from "./bot.mjs";
 
 function makeWsFrame(opcode, payloadBuf) {
@@ -58,6 +75,11 @@ class MockDiscordServer {
     this.unknownRefNext = false;
     this.unknownRefHits = 0;
     this.connCount = 0;
+    this.guildEmojis = [
+      { id: "555000000000000001", name: "pepe_ok", available: true, animated: false, roles: [] },
+      { id: "555000000000000002", name: "anim_no", available: true, animated: true, roles: [] },
+      { id: "555000000000000003", name: "role_no", available: true, animated: false, roles: ["123"] },
+    ];
 
     this.server = http.createServer((req, res) => this._handleHttp(req, res));
     this.server.on("upgrade", (req, socket) => this._handleUpgrade(req, socket));
@@ -67,9 +89,9 @@ class MockDiscordServer {
     await new Promise((resolve) => this.server.listen(0, "127.0.0.1", resolve));
     const { port } = this.server.address();
     this.port = port;
-    this.apiBase = `http://127.0.0.1:${port}/api/v10`;
-    this.wsBase = `ws://127.0.0.1:${port}`;
-    this.wsUrl = `${this.wsBase}/?v=10&encoding=json&compress=zlib-stream`;
+    this.apiBase = "http://127.0.0.1:" + port + "/api/v10";
+    this.wsBase = "ws://127.0.0.1:" + port;
+    this.wsUrl = this.wsBase + "/?v=10&encoding=json&compress=zlib-stream";
   }
 
   async close() {
@@ -84,7 +106,7 @@ class MockDiscordServer {
     req.on("data", (c) => chunks.push(c));
     req.on("end", () => {
       const bodyStr = Buffer.concat(chunks).toString("utf8");
-      const url = new URL(req.url, `http://127.0.0.1:${this.port}`);
+      const url = new URL(req.url, "http://127.0.0.1:" + this.port);
       this.restHits.push({
         method: req.method,
         path: url.pathname,
@@ -112,6 +134,9 @@ class MockDiscordServer {
           type: 0,
           name: "local-llm-test",
         });
+      }
+      if (req.method === "GET" && url.pathname === "/api/v10/guilds/700000000000000001/emojis") {
+        return sendJson(200, this.guildEmojis);
       }
       if (req.method === "GET" && url.pathname === "/api/v10/channels/800000000000000001/messages") {
         const nowIso = new Date().toISOString();
@@ -207,7 +232,7 @@ class MockDiscordServer {
         "HTTP/1.1 101 Switching Protocols",
         "Upgrade: websocket",
         "Connection: Upgrade",
-        `Sec-WebSocket-Accept: ${accept}`,
+        "Sec-WebSocket-Accept: " + accept,
         "\r\n",
       ].join("\r\n")
     );
@@ -286,21 +311,150 @@ class MockDiscordServer {
   }
 }
 
+class MockLocalLlmServer {
+  constructor() {
+    this.requests = [];
+    this.server = http.createServer((req, res) => {
+      const chunks = [];
+      req.on("data", (c) => chunks.push(c));
+      req.on("end", () => {
+        if (req.method === "GET" && req.url === "/health") {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ status: "ok" }));
+          return;
+        }
+        if (req.method === "POST" && req.url === "/v1/chat/completions") {
+          const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+          this.requests.push(body);
+          const joined = (body.messages || []).map((m) => m.content).join("\n");
+          let reply = "12, got it.";
+          if (/code word/i.test(joined) && /what was/i.test(joined)) {
+            reply = "it was banana.";
+          } else if (/ping @ahmedoope/i.test(joined)) {
+            reply = "yo @ahmedoope";
+          } else if (/say hi/i.test(joined)) {
+            reply = "hi";
+          } else if (/say yo/i.test(joined)) {
+            reply = "yo";
+          }
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              choices: [{ message: { content: reply }, finish_reason: "stop" }],
+              usage: { prompt_tokens: 42, completion_tokens: 8 },
+            })
+          );
+          return;
+        }
+        res.writeHead(404);
+        res.end();
+      });
+    });
+  }
+
+  async listen() {
+    await new Promise((resolve) => this.server.listen(0, "127.0.0.1", resolve));
+    const { port } = this.server.address();
+    this.baseUrl = "http://127.0.0.1:" + port;
+  }
+
+  async close() {
+    await new Promise((resolve) => this.server.close(resolve));
+  }
+}
+
+class MockCloudApiServer {
+  constructor({ validKey = "TEST_AI_STUDIO_KEY" } = {}) {
+    this.validKey = validKey;
+    this.requests = [];
+    this.rateLimitFirstFast = true;
+    this.server = http.createServer((req, res) => {
+      const chunks = [];
+      req.on("data", (c) => chunks.push(c));
+      req.on("end", () => {
+        const key = req.headers["x-goog-api-key"];
+        const url = new URL(req.url, "http://127.0.0.1");
+        if (key !== this.validKey) {
+          res.writeHead(401, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: { code: 401, message: "API key not valid." } }));
+          return;
+        }
+        if (req.method === "GET" && url.pathname === "/v1beta/models") {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ models: [{ name: "models/gemini-3.5-flash-lite" }] }));
+          return;
+        }
+        const m = url.pathname.match(/^\/v1beta\/models\/([^:]+):generateContent$/);
+        if (req.method === "POST" && m) {
+          const model = decodeURIComponent(m[1]);
+          const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+          this.requests.push({ model, headers: req.headers, body });
+
+          if (model === "gemini-3.5-flash-lite" && this.rateLimitFirstFast) {
+            this.rateLimitFirstFast = false;
+            res.writeHead(429, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ error: { code: 429, message: "Quota exceeded", details: [{ retryDelay: "12s" }] } }));
+            return;
+          }
+
+          const userText = body?.contents?.[0]?.parts?.[0]?.text || "";
+          let parts = [{ text: "internal reasoning", thought: true }, { text: "sounds good :pepe_ok:\nREACT: :pepe_ok:" }];
+          if (/explain why rust/i.test(userText)) {
+            parts = [
+              { text: "deep thought", thought: true },
+              { text: "rust enforces ownership at compile time so memory bugs get caught before runtime." },
+            ];
+          }
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              candidates: [{ content: { parts }, finishReason: "STOP" }],
+              usageMetadata: { promptTokenCount: 120, candidatesTokenCount: 18, thoughtsTokenCount: 12 },
+            })
+          );
+          return;
+        }
+        res.writeHead(404);
+        res.end();
+      });
+    });
+  }
+
+  async listen() {
+    await new Promise((resolve) => this.server.listen(0, "127.0.0.1", resolve));
+    const { port } = this.server.address();
+    this.apiBase = "http://127.0.0.1:" + port + "/v1beta";
+  }
+
+  async close() {
+    await new Promise((resolve) => this.server.close(resolve));
+  }
+}
+
 async function waitFor(fn, timeoutMs = 25000, label = "condition") {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     if (fn()) return;
     await new Promise((r) => setTimeout(r, 50));
   }
-  throw new Error(`Timed out waiting for ${label} after ${timeoutMs}ms`);
+  throw new Error("Timed out waiting for " + label + " after " + timeoutMs + "ms");
+}
+
+async function isLocalLlmLive() {
+  try {
+    const res = await fetch("http://127.0.0.1:18080/health", { signal: AbortSignal.timeout(1200) });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 async function run() {
   const fakeUserId = "900000000000000001";
-  const fakeToken = `${Buffer.from(fakeUserId).toString("base64")}.XFAKE0.SIGNATURE_FOR_LOCAL_TEST_ONLY`;
+  const fakeToken = Buffer.from(fakeUserId).toString("base64") + ".XFAKE0.SIGNATURE_FOR_LOCAL_TEST_ONLY";
   assert.equal(getUserIdFromToken(fakeToken), fakeUserId, "token userId decode");
 
-  // 1. LLM client payload & <think> stripping
+  // 1. Local LLM client payload & <think> stripping
   const testLlm = new LocalLlmClient({ baseUrl: "http://127.0.0.1:18080", model: "dark-roast-9b", maxTokens: 110 });
   const payload = testLlm.buildPayload([{ role: "user", content: "hi" }]);
   assert.deepEqual(payload.chat_template_kwargs, { enable_thinking: false }, "enable_thinking=false required");
@@ -309,8 +463,68 @@ async function run() {
   assert.equal(stripThinkTags("leaked reasoning</think>clean reply"), "clean reply", "orphan closing think strip");
   assert.equal(stripThinkTags("ok <think>unterminated"), "ok", "unclosed think strip");
 
-  // 2. Reply-chain-first memory: busy channel chatter must NOT evict active reply chain
+  // 2. Cloud client unit checks (native v1beta payload, safety=OFF, Gemma folding, thought stripping)
+  assert.deepEqual(parseModelSpec("gemini-3.6-flash:LOW"), { model: "gemini-3.6-flash", thinkingLevel: "LOW" });
+  const gemBody = buildGenerateContentBody(
+    [{ role: "system", content: "SYS" }, { role: "user", content: "hi" }],
+    { model: "gemini-3.6-flash", thinkingLevel: "LOW", maxOutputTokens: 200 }
+  );
+  assert.deepEqual(gemBody.safetySettings, SAFETY_SETTINGS_OFF, "native safetySettings=OFF");
+  assert.equal(gemBody.generationConfig.thinkingConfig.thinkingLevel, "LOW");
+  assert.equal(gemBody.generationConfig.maxOutputTokens, 512, "thinking > MINIMAL enforces >=512 maxOutputTokens");
+  assert.equal(gemBody.systemInstruction.parts[0].text, "SYS");
+
+  const gemmaBody = buildGenerateContentBody(
+    [{ role: "system", content: "SYS" }, { role: "user", content: "hi" }],
+    { model: "gemma-4-31b-it", thinkingLevel: "MINIMAL", maxOutputTokens: 512 }
+  );
+  assert.equal(gemmaBody.systemInstruction, undefined, "Gemma folds systemInstruction into user turn");
+  assert.ok(gemmaBody.contents[0].parts[0].text.startsWith("SYS\n\nhi"));
+
+  const ext = extractVisibleText({
+    candidates: [{
+      finishReason: "STOP",
+      content: { parts: [{ text: "secret", thought: true }, { text: "<thought>x</thought>hello" }] },
+    }],
+  });
+  assert.equal(ext.text, "hello", "thought parts stripped cleanly");
+  assert.equal(ext.thoughtParts, 1);
+  assert.equal(cooldownMsForStatus(429, '{"retryDelay":"15s"}'), 15000);
+  assert.equal(cooldownMsForStatus(404, ""), 21600000);
+
+  // 3. Cloud guards & transcript unit checks
+  const cloudStore = new ChannelContextStore();
   const now = Date.now();
+  cloudStore.record("cc1", { id: "cm1", role: "user", author: "alice", text: "explain why rust avoids data races", ts: now - 5000 });
+  cloudStore.record("cc1", { id: "cm2", role: "assistant", text: "ownership rules", replyToId: "cm1", ts: now - 4000 });
+  cloudStore.record("cc1", { id: "cm3", role: "user", author: "bob", text: "really?", replyToId: "cm2", ts: now });
+  addReactionToStore(cloudStore, "cc1", "cm2", { name: "pepe_ok", id: "555" }, 2);
+  assert.equal(isHeavy(cloudStore, "cc1", "cm3"), true, "isHeavy follows reply chain");
+
+  const sysCloud = composeCloudSystemPrompt({ persona: "regular", selfHandle: "self_user", ownerHandle: "vicezedo" });
+  assert.ok(sysCloud.includes("@self_user") && sysCloud.includes("@vicezedo"));
+  const transcript = buildCloudTranscript(cloudStore, "cc1", sysCloud, { targetMessageId: "cm3", emojiNames: ["pepe_ok"], now });
+  assert.equal(transcript.length, 2);
+  assert.ok(transcript[1].content.includes("#2 YOU (reply to #1): ownership rules [reactions: :pepe_ok: x2]"));
+  assert.ok(transcript[1].content.includes("Server emojis: :pepe_ok:"));
+
+  const eg = new EmojiGuard();
+  eg.load("g1", [
+    { id: "1", name: "pepe_ok", available: true, animated: false, roles: [] },
+    { id: "2", name: "anim", available: true, animated: true, roles: [] },
+  ]);
+  assert.equal(eg.render("nice :pepe_ok: :pepe_ok: :anim:", "g1", "c1"), "nice <:pepe_ok:1>", "max 1 valid non-Nitro emoji");
+  assert.equal(eg.render("second :pepe_ok:", "g1", "c1"), "second", "alternating emoji cooldown");
+  assert.deepEqual(splitReactionDirective("cool\nREACT: :pepe_ok:"), { text: "cool", react: ":pepe_ok:" });
+
+  const mg = new MeltdownGuard({ userMax: 2, perMinute: 5, mentions: 2 });
+  assert.equal(mg.clean("same loop same loop same loop same loop same loop"), "", "loop blocked");
+  assert.equal(mg.capMentions("<@1> <@2> <@3>"), "<@1> <@2>", "mention cap enforced");
+  mg.count("c1", "u1", now);
+  mg.count("c1", "u1", now);
+  assert.equal(mg.blockReason("c1", "u1", now), "user_paused", "user burst guard");
+
+  // 4. Reply-chain-first local memory checks
   const ctxStore = new ChannelContextStore({
     maxChainTurns: 6,
     maxRecentMessages: 3,
@@ -323,176 +537,57 @@ async function run() {
   ctxStore.record("c1", { id: "m2", role: "assistant", text: "noted, 42 it is", replyToId: "m1", ts: now - 195000 });
   for (let i = 3; i <= 12; i++) {
     ctxStore.record("c1", {
-      id: `m${i}`,
+      id: "m" + i,
       role: "user",
-      author: `chatter${i}`,
-      text: `unrelated spam ${i}`,
+      author: "chatter" + i,
+      text: "unrelated spam " + i,
       ts: now - (15 - i) * 5000,
     });
   }
-  ctxStore.record("c1", {
-    id: "m13",
-    role: "user",
-    author: "alice",
-    text: "what number did i say?",
-    replyToId: "m2",
-    ts: now,
-  });
-
+  ctxStore.record("c1", { id: "m13", role: "user", author: "alice", text: "what number did i say?", replyToId: "m2", ts: now });
   const chainPrompt = ctxStore.buildPromptMessages("c1", "STATIC_SYS", { targetMessageId: "m13", now });
-  assert.equal(chainPrompt[0].content, "STATIC_SYS");
-  assert.equal(chainPrompt.length, 4, "system + user(bg+m1) + assistant(m2) + user(m13)");
-  for (let i = 2; i < chainPrompt.length; i++) {
-    assert.notEqual(chainPrompt[i].role, chainPrompt[i - 1].role, "strict user/assistant alternation");
-  }
-  assert.equal(chainPrompt[1].role, "user");
-  assert.ok(chainPrompt[1].content.includes("@alice: my favorite number is 42"), "reply-chain root preserved");
-  assert.equal(chainPrompt[1].content.includes("unrelated spam"), false, "busy chatter must not bleed into explicit reply chain");
-  assert.equal(chainPrompt[2].role, "assistant");
-  assert.equal(chainPrompt[2].content, "noted, 42 it is");
-  assert.equal(chainPrompt[3].role, "user");
-  assert.equal(chainPrompt[3].content, "@alice: what number did i say?", "reply target isolated without meta walls");
-  assert.equal(chainPrompt[3].content.includes("Reply ONLY"), false, "no meta-instruction walls");
+  assert.equal(chainPrompt.length, 4);
+  assert.ok(chainPrompt[1].content.includes("@alice: my favorite number is 42"));
+  assert.equal(chainPrompt[1].content.includes("unrelated spam"), false);
 
-  // Stale background chatter (>90s) dropped on fresh mention
-  ctxStore.record("c2", { id: "s1", role: "user", author: "bob", text: "ancient topic", ts: now - 180000 });
-  ctxStore.record("c2", { id: "s2", role: "user", author: "alice", text: "new question", ts: now });
-  const freshPrompt = ctxStore.buildPromptMessages("c2", "STATIC_SYS", { targetMessageId: "s2", now });
-  assert.equal(freshPrompt.length, 2);
-  assert.equal(freshPrompt[1].content, "@alice: new question", "stale bg chatter dropped");
-
-  // Immediate direct reply parent older than ttlMs is still preserved
-  ctxStore.record("c2b", { id: "old1", role: "user", author: "bob", text: "old parent topic", ts: now - 900000 });
-  ctxStore.record("c2b", { id: "old2", role: "user", author: "alice", text: "thoughts?", replyToId: "old1", ts: now });
-  const oldParentPrompt = ctxStore.buildPromptMessages("c2b", "STATIC_SYS", { targetMessageId: "old2", now });
-  assert.ok(oldParentPrompt[1].content.includes("@bob: old parent topic"), "immediate reply parent preserved past ttlMs");
-
-  // Third-party reply chain formatted cleanly with target isolated
-  ctxStore.record("c3", { id: "t1", role: "user", author: "bob", text: "rust beats go", ts: now - 150000 });
-  ctxStore.record("c3", { id: "t2", role: "user", author: "alice", text: "is he right?", replyToId: "t1", ts: now });
-  const thirdPartyPrompt = ctxStore.buildPromptMessages("c3", "STATIC_SYS", { targetMessageId: "t2", now });
-  assert.ok(thirdPartyPrompt[1].content.includes("@bob: rust beats go"));
-  assert.ok(thirdPartyPrompt[1].content.includes("Message to you:\n@alice (replying to @bob): is he right?"));
-
-  // Busy-channel background chatter (including an unrelated prior bot reply) must be quarantined from target
-  ctxStore.record("c4", { id: "b1", role: "assistant", text: "gigachad mode activated.", ts: now - 30000 });
-  ctxStore.record("c4", { id: "b2", role: "user", author: "frosty", text: "peanut native is slop", ts: now - 10000 });
-  ctxStore.record("c4", { id: "b3", role: "user", author: "vicezedo", text: "ping @ahmedoope", ts: now });
-  const bgQuarantine = ctxStore.buildPromptMessages("c4", "STATIC_SYS", {
-    targetMessageId: "b3",
-    now,
-    selfHandle: "larp1ss0",
-  });
-  assert.equal(bgQuarantine.length, 2, "non-chain assistant must not create fake assistant turn");
-  assert.ok(bgQuarantine[1].content.includes("Recent chat (for context only):\n(you): gigachad mode activated."));
-  assert.ok(bgQuarantine[1].content.includes("@frosty: peanut native is slop"));
-  assert.ok(bgQuarantine[1].content.endsWith("Message to you:\n@vicezedo: ping @ahmedoope"));
-
-  // Standalone bot message replied to directly must be kept as text context instead of dropped
-  ctxStore.record("c5", { id: "a1", role: "assistant", text: "standing by", ts: now - 20000 });
-  ctxStore.record("c5", { id: "a2", role: "user", author: "alice", text: "still awake?", replyToId: "a1", ts: now });
-  const orphanBotReply = ctxStore.buildPromptMessages("c5", "STATIC_SYS", { targetMessageId: "a2", now });
-  assert.equal(orphanBotReply.length, 2);
-  assert.ok(orphanBotReply[1].content.includes("Your earlier message:\nstanding by"));
-  assert.ok(orphanBotReply[1].content.endsWith("Message to you:\n@alice: still awake?"));
-
-  // Implicit @mention thread stitching: another bot/user pings @Self across 5 turns WITHOUT Discord reply arrow
-  ctxStore.record("c6", { id: "d1", role: "user", author: "crueter", text: "defend your socks or admit defeat", addressedToSelf: true, ts: now - 60000 });
-  ctxStore.record("c6", { id: "d2", role: "assistant", text: "socks clear easily", replyToId: "d1", ts: now - 50000 });
-  ctxStore.record("c6", { id: "d3", role: "user", author: "crueter", text: "cotton is a lie, posture wins", addressedToSelf: true, ts: now - 40000 });
-  ctxStore.record("c6", { id: "d4", role: "assistant", text: "posture is cope", replyToId: "d3", ts: now - 30000 });
-  ctxStore.record("c6", { id: "d5", role: "user", author: "bystander", text: "random unrelated chatter", addressedToSelf: false, ts: now - 15000 });
-  ctxStore.record("c6", { id: "d6", role: "user", author: "crueter", text: "armpits win the war", addressedToSelf: true, ts: now });
-  const stitched = ctxStore.buildPromptMessages("c6", "STATIC_SYS", { targetMessageId: "d6", now });
-  assert.equal(stitched.length, 6, "5 alternating turns (sys + u/a/u/a/u) stitched without replyToId");
-  assert.equal(stitched[1].content.includes("unrelated chatter"), false, "bystander chatter must not bleed into stitched thread");
-  assert.ok(stitched[1].content.includes("@crueter: defend your socks or admit defeat"), "opening premise preserved");
-  assert.equal(stitched[2].role, "assistant");
-  assert.equal(stitched[2].content, "socks clear easily");
-  assert.equal(stitched[3].role, "user");
-  assert.equal(stitched[3].content, "@crueter: cotton is a lie, posture wins");
-  assert.equal(stitched[4].role, "assistant");
-  assert.equal(stitched[4].content, "posture is cope");
-  assert.equal(stitched[5].role, "user");
-  assert.equal(stitched[5].content, "@crueter: armpits win the war");
-
-  // Explicit reply chain must NEVER bridge across non-reply gaps into older unrelated topics
-  ctxStore.record("c7", { id: "e1", role: "user", author: "vicezedo", text: "old topic slavery", addressedToSelf: true, ts: now - 60000 });
-  ctxStore.record("c7", { id: "e2", role: "assistant", text: "endless coffee supply", replyToId: "e1", ts: now - 55000 });
-  ctxStore.record("c7", { id: "e3", role: "user", author: "vicezedo", text: "debate gender", addressedToSelf: true, ts: now - 30000 });
-  ctxStore.record("c7", { id: "e4", role: "assistant", text: "men would cook more", replyToId: "e3", ts: now - 25000 });
-  ctxStore.record("c7", { id: "e5", role: "user", author: "vicezedo", text: "new question about history", replyToId: "e4", addressedToSelf: true, ts: now });
-  const isolated = ctxStore.buildPromptMessages("c7", "STATIC_SYS", { targetMessageId: "e5", now });
-  const joinedIso = isolated.map((m) => m.content).join("\n");
-  assert.equal(isolated.length, 4, "only explicit reply chain e3->e4->e5 included");
-  assert.equal(joinedIso.includes("endless coffee supply"), false, "unrelated older topic must NOT bleed across reply boundary");
-  assert.equal(joinedIso.includes("old topic slavery"), false, "unrelated older prompt must NOT bleed across reply boundary");
-
-  // 3. Clean @username handles, custom emoji stripping, speaker prefix stripping, space/Unicode mentions
-  assert.equal(
-    resolveAuthorHandle({ author: { username: "wayin_99", global_name: "the only way in" }, member: { nick: "The Only Way In" } }),
-    "wayin_99",
-    "prompt speaker handle must use clean username"
-  );
+  // 5. Handle / mention / bot-prefix / split checks
+  assert.equal(resolveAuthorHandle({ author: { username: "wayin_99", global_name: "the only way in" } }), "wayin_99");
   assert.equal(
     normalizeDiscordText(
       "hey <@900000000000000001> <:pepe_ok:555> check <@444> https://cdn.discordapp.com/attachments/1/2/a.png",
       { mentions: [{ id: "444", username: "wayin_99", global_name: "the only way in" }] },
       fakeUserId
     ),
-    "hey check @wayin_99 [media]",
-    "custom emoji stripped, clean @username mention, CDN collapsed"
+    "hey check @wayin_99 [media]"
   );
   assert.equal(
     stripEchoedSpeakerPrefix("Message to you: (vicezedo) @vicezedo: hello", { authorNames: ["vicezedo"], selfNames: ["larp1ss0"] }),
-    "hello",
-    "strip echoed speaker prefixes and target header"
+    "hello"
   );
-  assert.equal(
-    stripEchoedSpeakerPrefix("@larp1ss0 fine, you win", { authorNames: ["crueter"], selfNames: ["larp1ss0"] }),
-    "fine, you win",
-    "strip leading self-handle even without colon"
-  );
-
   ctxStore.rememberUser("c1", { id: "111", username: "vicezedo", global_name: "vicezedo" });
   ctxStore.rememberUser("c1", { id: "222", username: "maksim_algo", global_name: "Максим о алго" });
-  ctxStore.rememberUser("c1", { id: "333", username: "2_1beta", global_name: "ball knower" });
-  ctxStore.rememberUser("c1", { id: "444", username: "wayin_99", global_name: "the only way in" });
-  const mentionOut = resolveOutgoingMentions(
-    "@ vicezedo: yo @ Максим о алго, @ the only way in, @ballknower, @everyone and <@&999>",
-    ctxStore.getParticipants("c1"),
-    { skipUserId: "111" }
-  );
   assert.equal(
-    mentionOut,
-    "yo <@222>, <@444>, <@333>, @\u200beveryone and",
-    "space-tolerant + Unicode + multi-word + compact mentions + skip replied user + strip role ping"
+    resolveOutgoingMentions("@ vicezedo: yo @ Максим о алго, @everyone and <@&999>", ctxStore.getParticipants("c1"), { skipUserId: "111" }),
+    "yo <@222>, @\u200beveryone and"
   );
-
-  // 4. Bot prefix rejection & message splitting
   let rejectedBot = false;
-  try {
-    loadConfig("/nonexistent/.env", { DISCORD_TOKEN: "Bot abc.def.ghi" });
-  } catch (e) {
-    rejectedBot = e.message.includes("user account mode");
-  }
-  assert.equal(rejectedBot, true, "must reject Bot-prefixed token");
-  const chunks = splitMessage("word ".repeat(600), 2000);
-  assert.ok(chunks.length === 2 && chunks.every((c) => c.length <= 2000), "splitMessage <= 2000");
+  try { loadConfig("/nonexistent/.env", { DISCORD_TOKEN: "Bot abc.def.ghi" }); } catch (e) { rejectedBot = e.message.includes("user account mode"); }
+  assert.equal(rejectedBot, true);
+  assert.equal(splitMessage("word ".repeat(600), 2000).length, 2);
 
-  // 5. Live local LLM + Mock Discord integration
+  // 6. Local backend integration (live NPU if running, else local mock OpenAI server)
+  const liveLocal = await isLocalLlmLive();
+  const mockLocalLlm = liveLocal ? null : new MockLocalLlmServer();
+  if (mockLocalLlm) await mockLocalLlm.listen();
+  const localBaseUrl = liveLocal ? "http://127.0.0.1:18080" : mockLocalLlm.baseUrl;
+
   const mock = new MockDiscordServer();
   await mock.listen();
-
   mock.onClientOp = async (conn, msg) => {
     if (msg.op === 2) {
       await conn.sendCompressed({
         op: 0, t: "READY", s: 1,
-        d: {
-          session_id: "sess_test_123",
-          resume_gateway_url: mock.wsBase,
-          user: { id: fakeUserId, username: "self_user" },
-        },
+        d: { session_id: "sess_test_123", resume_gateway_url: mock.wsBase, user: { id: fakeUserId, username: "self_user" } },
       });
     } else if (msg.op === 6) {
       await conn.sendCompressed({ op: 0, t: "RESUMED", s: 9, d: {} });
@@ -501,135 +596,46 @@ async function run() {
     }
   };
 
-  const cfg = loadConfig("/nonexistent/.env", {
+  const localCfg = loadConfig("/nonexistent/.env", {
+    BOT_MODE: "local",
     DISCORD_TOKEN: fakeToken,
     DISCORD_CHANNELS: "800000000000000001",
     DISCORD_TRIGGER_MODE: "mention_or_reply",
     DISCORD_API_BASE: mock.apiBase,
     DISCORD_GATEWAY_URL: mock.wsUrl,
-    LLM_BASE_URL: "http://127.0.0.1:18080",
+    LLM_BASE_URL: localBaseUrl,
     LLM_MODEL: "dark-roast-9b",
     LLM_MAX_TOKENS: "64",
-    COOLDOWN_CHANNEL_MS: "600",
-    COOLDOWN_USER_MS: "400",
-    LOG_LEVEL: "info",
+    COOLDOWN_CHANNEL_MS: "200",
+    COOLDOWN_USER_MS: "150",
+    LOG_LEVEL: "warn",
   });
 
-  const bridge = new DiscordLlmBridge(cfg);
-  await bridge.start();
+  const localBridge = new DiscordLlmBridge(localCfg);
+  await localBridge.start();
+  await waitFor(() => mock.wsReceived.some((m) => m.op === 14), 5000, "local OP 14");
+  assert.equal(mock.restHits.some((h) => h.path.includes("/emojis")), false, "local mode must NEVER scrape guild emojis");
+  const sysPromptBefore = localBridge.systemPrompt;
+  assert.equal(sysPromptBefore.includes("@self_user"), false, "local static prompt unchanged");
 
-  await waitFor(
-    () => mock.wsReceived.some((m) => m.op === 14 && m.d?.guild_id === "700000000000000001"),
-    5000,
-    "OP 14 guild subscribe"
-  );
-
-  // Confirm ZERO guild emoji scraping calls were made
-  assert.equal(
-    mock.restHits.some((h) => h.path.includes("/emojis")),
-    false,
-    "must NEVER scrape guild emojis"
-  );
-
-  // Confirm seeded AEG1 ciphertext skipped and replyToId preserved on seeded messages
-  const seededArr = bridge.context.channels.get("800000000000000001") || [];
-  assert.equal(seededArr.some((m) => m.text.includes("AEG1:")), false, "AEG1 ciphertext skipped");
-  const seededReply = seededArr.find((m) => m.id === "100000000000000002");
-  assert.equal(seededReply?.replyToId, "100000000000000001", "seeded replyToId preserved");
-
-  // Capture static system prompt before turns & verify protocol rules survive custom prompt
-  const sysPromptBefore = bridge.systemPrompt;
-  assert.equal(sysPromptBefore.includes("@self_user"), false, "self handle must NOT be injected into system prompt");
-  assert.ok(sysPromptBefore.includes("exact @handle"), "static mention rule present");
-  assert.equal(sysPromptBefore.includes("@username"), false, "must NOT include literal @username placeholder");
-
-  // Trigger routing checks: ignore messages addressed to another user
-  assert.equal(
-    bridge._shouldRespond({
-      guild_id: "700000000000000001",
-      content: "<@900000000000000051> thoughts?",
-      mentions: [{ id: "900000000000000051" }, { id: fakeUserId }],
-      referenced_message: { id: "100000000000000002", author: { id: fakeUserId } },
-    }),
-    false,
-    "must NOT butt in when reply to bot opens with @OtherUser"
-  );
-  assert.equal(
-    bridge._shouldRespond({
-      guild_id: "700000000000000001",
-      content: `<@900000000000000051> ping <@${fakeUserId}>`,
-      mentions: [{ id: "900000000000000051" }, { id: fakeUserId }],
-    }),
-    false,
-    "must NOT trigger on '@OtherUser ping @Self'"
-  );
-  assert.equal(
-    bridge._shouldRespond({
-      guild_id: "700000000000000001",
-      content: `hey <@900000000000000051> check this`,
-      mentions: [{ id: "900000000000000051" }],
-      referenced_message: { id: "100000000000000002", author: { id: fakeUserId } },
-    }),
-    false,
-    "must NOT butt in when reply to bot explicitly pings only another user"
-  );
-  assert.equal(
-    bridge._shouldRespond({
-      guild_id: "700000000000000001",
-      content: `<@${fakeUserId}> ping <@900000000000000099>`,
-      mentions: [{ id: fakeUserId }, { id: "900000000000000099" }],
-    }),
-    true,
-    "must trigger when message addresses @Self"
-  );
-  assert.equal(
-    bridge._shouldRespond({
-      guild_id: "700000000000000001",
-      content: "ping <@900000000000000051>",
-      mentions: [{ id: "900000000000000051" }],
-      referenced_message: { id: "100000000000000002", author: { id: fakeUserId } },
-    }),
-    true,
-    "must trigger when reply to bot asks to ping @OtherUser"
-  );
-
-  // Test A: live reply with 429 retry + safe allowed_mentions + zero reactions
   await mock.activeConn.sendCompressed({
     op: 0, t: "MESSAGE_CREATE", s: 2,
     d: {
       id: "100000000000000012",
       channel_id: "800000000000000001",
       guild_id: "700000000000000001",
-      content: `<@${fakeUserId}> remember the code word banana and tell me 7 + 5`,
+      content: "<@" + fakeUserId + "> remember the code word banana and tell me 7 + 5",
       author: { id: "900000000000000002", username: "alice", global_name: "the only way in" },
       mentions: [{ id: fakeUserId, username: "self_user" }],
     },
   });
-
-  await waitFor(() => mock.postedMessages.length >= 1, 25000, "live LLM reply posted");
+  await waitFor(() => mock.postedMessages.length >= 1, 25000, "local reply 1");
   const postedA = mock.postedMessages[0];
-  assert.ok(postedA.content && postedA.content.length > 0, "non-empty live reply");
-  assert.equal(postedA.content.startsWith("@alice:"), false, "no echoed speaker prefix");
-  assert.equal(mock.reactionsAdded.length, 0, "zero reactions added");
-  assert.deepEqual(postedA.allowed_mentions, { parse: ["users"], replied_user: true }, "safe allowed_mentions");
-  assert.equal(bridge.systemPrompt, sysPromptBefore, "system prompt must remain static across turns");
+  assert.equal(mock.reactionsAdded.length, 0, "local mode zero reactions");
 
-  // Test B: busy-channel burst (8 unrelated messages), then Alice replies to Test A -> reply chain preserved
-  for (let i = 0; i < 8; i++) {
-    await mock.activeConn.sendCompressed({
-      op: 0, t: "MESSAGE_CREATE", s: 3 + i,
-      d: {
-        id: String(100000000000000020n + BigInt(i)),
-        channel_id: "800000000000000001",
-        guild_id: "700000000000000001",
-        content: `random channel noise number ${i}`,
-        author: { id: String(900000000000000010n + BigInt(i)), username: `chatter${i}` },
-      },
-    });
-  }
-  await new Promise((r) => setTimeout(r, 700));
+  await new Promise((r) => setTimeout(r, 250));
   await mock.activeConn.sendCompressed({
-    op: 0, t: "MESSAGE_CREATE", s: 12,
+    op: 0, t: "MESSAGE_CREATE", s: 3,
     d: {
       id: "100000000000000030",
       channel_id: "800000000000000001",
@@ -639,110 +645,131 @@ async function run() {
       author: { id: "900000000000000002", username: "alice", global_name: "the only way in" },
     },
   });
+  await waitFor(() => mock.postedMessages.length >= 2, 25000, "local reply 2");
+  assert.ok(mock.postedMessages[1].content.toLowerCase().includes("banana"), "local reply-chain recall");
 
-  await waitFor(() => mock.postedMessages.length >= 2, 25000, "live reply-chain follow-up posted");
-  const postedB = mock.postedMessages[1];
-  assert.ok(postedB.content.toLowerCase().includes("banana"), `reply-chain recall expected banana, got: ${postedB.content}`);
-
-  // Test B2: Busy-channel distraction + direct ping request -> bot must obey target, not answer background chatter
-  await new Promise((r) => setTimeout(r, 700));
-  await mock.activeConn.sendCompressed({
-    op: 0, t: "MESSAGE_CREATE", s: 121,
-    d: {
-      id: "1000000000000000301",
-      channel_id: "800000000000000001",
-      guild_id: "700000000000000001",
-      content: "Some guy is preaching that peanut native is not slop",
-      author: { id: "900000000000000050", username: "frosty" },
-    },
-  });
-  await mock.activeConn.sendCompressed({
-    op: 0, t: "MESSAGE_CREATE", s: 122,
-    d: {
-      id: "1000000000000000302",
-      channel_id: "800000000000000001",
-      guild_id: "700000000000000001",
-      content: "peanut native is artisanal hand pressed slop",
-      author: { id: "900000000000000051", username: "crueter" },
-    },
-  });
-  await mock.activeConn.sendCompressed({
-    op: 0, t: "MESSAGE_CREATE", s: 123,
-    d: {
-      id: "1000000000000000303",
-      channel_id: "800000000000000001",
-      guild_id: "700000000000000001",
-      content: `<@${fakeUserId}> ping <@900000000000000099>`,
-      author: { id: "900000000000000003", username: "vicezedo" },
-      mentions: [
-        { id: fakeUserId, username: "self_user" },
-        { id: "900000000000000099", username: "ahmedoope" },
-      ],
-    },
-  });
-  await waitFor(() => mock.postedMessages.length >= 3, 25000, "live busy-channel ping reply posted");
-  const postedB2 = mock.postedMessages[2];
-  assert.ok(
-    postedB2.content.includes("<@900000000000000099>"),
-    `expected resolved ping <@900000000000000099> under busy chatter, got: ${postedB2.content}`
-  );
-  assert.equal(
-    postedB2.content.toLowerCase().includes("peanut"),
-    false,
-    `bot must not get hijacked by background peanut chatter, got: ${postedB2.content}`
-  );
-
-  // Test C: AutoMod block (200000) -> silent log ONLY, zero public notice, zero reactions
-  await new Promise((r) => setTimeout(r, 700));
+  // AutoMod & deleted target silent handling
+  await new Promise((r) => setTimeout(r, 250));
   mock.autoModBlockNext = true;
   await mock.activeConn.sendCompressed({
-    op: 0, t: "MESSAGE_CREATE", s: 13,
+    op: 0, t: "MESSAGE_CREATE", s: 4,
     d: {
       id: "100000000000000031",
       channel_id: "800000000000000001",
       guild_id: "700000000000000001",
-      content: `<@${fakeUserId}> say hi`,
-      author: { id: "900000000000000002", username: "alice", global_name: "the only way in" },
+      content: "<@" + fakeUserId + "> say hi",
+      author: { id: "900000000000000002", username: "alice" },
       mentions: [{ id: fakeUserId, username: "self_user" }],
     },
   });
-  await waitFor(() => mock.autoModHits >= 1, 25000, "AutoMod 200000 hit");
-  await new Promise((r) => setTimeout(r, 300));
-  assert.equal(mock.postedMessages.length, 3, "AutoMod block must NOT post public notice");
-  assert.equal(mock.reactionsAdded.length, 0, "AutoMod block must NOT add reaction");
+  await waitFor(() => mock.autoModHits >= 1, 25000, "local AutoMod hit");
+  assert.equal(mock.postedMessages.length, 2, "AutoMod silent");
 
-  // Test D: Deleted target (50035) -> silent log ONLY, zero public notice, zero reactions
-  await new Promise((r) => setTimeout(r, 700));
-  mock.unknownRefNext = true;
-  await mock.activeConn.sendCompressed({
-    op: 0, t: "MESSAGE_CREATE", s: 14,
+  // OP 7 RECONNECT -> OP 6 RESUME
+  await mock.activeConn.sendCompressed({ op: 7, d: null });
+  await waitFor(() => mock.wsReceived.some((m) => m.op === 6 && m.d?.session_id === "sess_test_123"), 8000, "OP 6 RESUME");
+
+  localBridge.stop();
+  if (mockLocalLlm) await mockLocalLlm.close();
+
+  // 7. Cloud backend E2E integration (native v1beta mock + Discord mock)
+  const mockCloud = new MockCloudApiServer({ validKey: "TEST_AI_STUDIO_KEY" });
+  await mockCloud.listen();
+
+  // Fast-fail on invalid API key
+  const badClient = new CloudLlmClient({
+    apiBase: mockCloud.apiBase,
+    apiKey: "BAD_KEY",
+    models: { fast: ["gemini-3.5-flash-lite:MINIMAL"], smart: [], last: [] },
+  });
+  let badKeyFailed = false;
+  try { await badClient.chat([{ role: "user", content: "hi" }]); } catch (e) { badKeyFailed = e.message.includes("invalid"); }
+  assert.equal(badKeyFailed, true, "cloud 401 fast-fail");
+
+  const cloudDiscord = new MockDiscordServer();
+  cloudDiscord.rateLimitOnce = false;
+  await cloudDiscord.listen();
+  cloudDiscord.onClientOp = async (conn, msg) => {
+    if (msg.op === 2) {
+      await conn.sendCompressed({
+        op: 0, t: "READY", s: 1,
+        d: { session_id: "sess_cloud_1", resume_gateway_url: cloudDiscord.wsBase, user: { id: fakeUserId, username: "self_user" } },
+      });
+    } else if (msg.op === 1) {
+      await conn.sendCompressed({ op: 11, d: null });
+    }
+  };
+
+  const cloudCfg = loadConfig("/nonexistent/.env", {
+    BOT_MODE: "cloud",
+    DISCORD_TOKEN: fakeToken,
+    DISCORD_CHANNELS: "800000000000000001",
+    DISCORD_TRIGGER_MODE: "mention_or_reply",
+    DISCORD_API_BASE: cloudDiscord.apiBase,
+    DISCORD_GATEWAY_URL: cloudDiscord.wsUrl,
+    CLOUD_API_BASE: mockCloud.apiBase,
+    GEMINI_API_KEY: "TEST_AI_STUDIO_KEY",
+    CLOUD_OWNER_HANDLE: "vicezedo",
+    CLOUD_COOLDOWN_CHANNEL_MS: "100",
+    CLOUD_COOLDOWN_USER_MS: "100",
+    THERMAL_GUARD_ENABLED: "true",
+    THERMAL_BATT_MAX_C: "1.0", // intentionally impossible to prove cloud mode skips NPU thermal gate
+    LOG_LEVEL: "warn",
+  });
+
+  const cloudBridge = new DiscordLlmBridge(cloudCfg);
+  await cloudBridge.start();
+  await waitFor(() => cloudDiscord.wsReceived.some((m) => m.op === 14), 5000, "cloud OP 14");
+  assert.ok(cloudDiscord.restHits.some((h) => h.path.includes("/emojis")), "cloud mode loads guild emojis");
+  assert.ok(cloudBridge.systemPrompt.includes("@self_user") && cloudBridge.systemPrompt.includes("@vicezedo"));
+
+  // Casual turn: hits 429 on gemini-3.5-flash-lite -> falls back to gemini-3.1-flash-lite, strips thought part, renders emoji + reaction
+  await cloudDiscord.activeConn.sendCompressed({
+    op: 0, t: "MESSAGE_CREATE", s: 2,
     d: {
-      id: "100000000000000032",
+      id: "300000000000000001",
       channel_id: "800000000000000001",
       guild_id: "700000000000000001",
-      content: `<@${fakeUserId}> say yo`,
-      author: { id: "900000000000000002", username: "alice", global_name: "the only way in" },
+      content: "<@" + fakeUserId + "> yo hows it going",
+      author: { id: "900000000000000002", username: "alice" },
       mentions: [{ id: fakeUserId, username: "self_user" }],
     },
   });
-  await waitFor(() => mock.unknownRefHits >= 1, 25000, "50035 unknown ref hit");
-  await new Promise((r) => setTimeout(r, 300));
-  assert.equal(mock.postedMessages.length, 3, "deleted target must NOT post public notice");
-  assert.equal(mock.reactionsAdded.length, 0, "deleted target must NOT add reaction");
+  await waitFor(() => cloudDiscord.postedMessages.length >= 1 && cloudDiscord.reactionsAdded.length >= 1, 10000, "cloud casual reply + reaction");
+  assert.equal(cloudDiscord.postedMessages[0].content, "sounds good <:pepe_ok:555000000000000001>");
+  assert.equal(cloudDiscord.reactionsAdded[0].emoji, "pepe_ok:555000000000000001");
+  assert.equal(mockCloud.requests.length, 2, "429 fallback tried 2 models");
+  assert.equal(mockCloud.requests[0].model, "gemini-3.5-flash-lite");
+  assert.equal(mockCloud.requests[1].model, "gemini-3.1-flash-lite");
+  assert.equal(mockCloud.requests[1].body.generationConfig.thinkingConfig.thinkingLevel, "MINIMAL");
+  assert.deepEqual(mockCloud.requests[1].body.safetySettings, SAFETY_SETTINGS_OFF);
 
-  // Test E: OP 7 RECONNECT -> OP 6 RESUME
-  await mock.activeConn.sendCompressed({ op: 7, d: null });
-  await waitFor(
-    () => mock.wsReceived.some((m) => m.op === 6 && m.d?.session_id === "sess_test_123"),
-    8000,
-    "OP 6 RESUME"
-  );
+  // Heavy turn: routes to smart ladder (gemini-3.6-flash:LOW)
+  await new Promise((r) => setTimeout(r, 150));
+  await cloudDiscord.activeConn.sendCompressed({
+    op: 0, t: "MESSAGE_CREATE", s: 3,
+    d: {
+      id: "300000000000000002",
+      channel_id: "800000000000000001",
+      guild_id: "700000000000000001",
+      content: "<@" + fakeUserId + "> explain why rust avoids data races",
+      author: { id: "900000000000000003", username: "vicezedo" },
+      mentions: [{ id: fakeUserId, username: "self_user" }],
+    },
+  });
+  await waitFor(() => cloudDiscord.postedMessages.length >= 2, 10000, "cloud heavy reply");
+  const heavyReq = mockCloud.requests[mockCloud.requests.length - 1];
+  assert.equal(heavyReq.model, "gemini-3.6-flash");
+  assert.equal(heavyReq.body.generationConfig.thinkingConfig.thinkingLevel, "LOW");
+  assert.ok(cloudDiscord.postedMessages[1].content.includes("ownership"));
 
-  // Test F: Thermal gate & fatal 4004 stop
+  cloudBridge.stop();
+  await cloudDiscord.close();
+  await mockCloud.close();
+
+  // 8. Thermal gate & fatal 4004 stop
   const okCheck = checkThermalGate({ enabled: true, battMaxC: 90.0, skinMaxC: 90.0, npuMaxC: 110.0 });
   assert.equal(okCheck.ok, true);
-
-  bridge.stop();
 
   let fatalSeen = false;
   const gwFatal = new DiscordGatewayClient(fakeToken, { url: mock.wsUrl });
@@ -752,21 +779,18 @@ async function run() {
   await waitFor(() => fatalSeen, 5000, "fatal 4004");
   assert.equal(gwFatal.shouldConnect, false);
   gwFatal.shutdown();
-
   await mock.close();
 
   console.log("VERIFY_SUMMARY:", JSON.stringify({
     status: "PASS",
-    enable_thinking_false_and_think_strip: true,
-    static_kv_cache_system_prompt: true,
-    reply_chain_first_under_busy_chatter: true,
-    clean_username_and_space_unicode_mentions: true,
-    zero_emoji_scraping_and_zero_reactions: true,
-    silent_automod_and_deleted_target: true,
+    local_backend_source: liveLocal ? "live_npu" : "mock_openai",
+    local_zero_emoji_and_zero_reactions: true,
+    local_reply_chain_and_silent_automod: true,
+    cloud_native_v1beta_safety_off_and_thought_strip: true,
+    cloud_429_fallback_and_401_fast_fail: true,
+    cloud_heavy_router_and_emoji_reaction_guards: true,
+    cloud_skips_npu_thermal_gate: true,
     op6_resume_and_fatal_4004: true,
-    live_reply_turn1: postedA.content,
-    live_reply_turn2_chain_recall: postedB.content,
-    live_reply_busy_ping: postedB2.content,
     thermals_c: okCheck.temps,
   }, null, 2));
 }

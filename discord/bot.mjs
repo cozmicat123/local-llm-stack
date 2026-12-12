@@ -4,14 +4,12 @@ import { pathToFileURL } from "node:url";
 import { loadConfig, maskToken } from "./lib/config.mjs";
 import { DiscordApiClient, HttpError } from "./lib/api.mjs";
 import { DiscordGatewayClient } from "./lib/gateway.mjs";
-import { LocalLlmClient } from "./lib/llm_client.mjs";
-import { checkThermalGate } from "./lib/thermal.mjs";
+import { LocalBackend } from "./lib/local_backend.mjs";
+import { CloudBackend } from "./lib/cloud_backend.mjs";
 import {
   ChannelContextStore,
   normalizeDiscordText,
   resolveAuthorHandle,
-  resolveOutgoingMentions,
-  stripEchoedSpeakerPrefix,
 } from "./lib/context.mjs";
 
 const LEVELS = { debug: 10, info: 20, warn: 30, error: 40 };
@@ -21,8 +19,8 @@ function createLogger(levelName = "info") {
   const emit = (lvl, msg, extra) => {
     if ((LEVELS[lvl] ?? 20) < min) return;
     const ts = new Date().toISOString();
-    const tail = extra !== undefined ? ` ${JSON.stringify(extra)}` : "";
-    process.stdout.write(`[${ts}] [${lvl.toUpperCase()}] ${msg}${tail}\n`);
+    const tail = extra !== undefined ? " " + JSON.stringify(extra) : "";
+    process.stdout.write("[" + ts + "] [" + lvl.toUpperCase() + "] " + msg + tail + "\n");
   };
   return {
     debug: (m, e) => emit("debug", m, e),
@@ -42,27 +40,28 @@ function getReplyToId(msg) {
   return msg?.message_reference?.message_id || msg?.referenced_message?.id || null;
 }
 
+export function createBackend(cfg) {
+  return cfg.backend === "cloud" ? new CloudBackend(cfg) : new LocalBackend(cfg);
+}
+
 export class DiscordLlmBridge {
   constructor(cfg) {
     this.cfg = cfg;
     this.log = createLogger(cfg.logLevel);
     this.api = new DiscordApiClient(cfg.token, { baseUrl: cfg.discordApiBase });
-    this.llm = new LocalLlmClient(cfg.llm);
+    this.backend = createBackend(cfg);
     this.context = new ChannelContextStore(cfg.context);
     this.gateway = null;
 
     this.selfUserId = cfg.tokenUserId;
     this.selfUsername = null;
     this.selfNames = [];
-    // Static per-process system prompt for maximal KV-cache prefix reuse
-    this.systemPrompt = this._composeStaticSystemPrompt();
 
     this.channelGuildMap = new Map();
     this.seenMessageIds = new Set();
     this.sentMessageIds = new Set();
     this.lastChannelReplyAt = new Map();
     this.lastUserReplyAt = new Map();
-    this.thermalPausedUntil = 0;
 
     this.queue = [];
     this.busy = false;
@@ -70,17 +69,12 @@ export class DiscordLlmBridge {
     this.stopping = false;
   }
 
-  _composeStaticSystemPrompt() {
-    const base = this.cfg.llm.systemPrompt.trim();
-    const rule = this.cfg.allowMentions
-      ? "Reply directly without a speaker prefix. If told to ping someone, you must write their exact @handle including the @ symbol."
-      : "Reply directly without a speaker prefix.";
-    return base ? `${base}\n${rule}` : rule;
+  get systemPrompt() {
+    return this.backend.systemPrompt;
   }
 
   async check() {
-    const llmHealth = await this.llm.health();
-    const thermal = checkThermalGate(this.cfg.thermal);
+    const llmHealth = await this.backend.health();
     const summary = {
       token_set: Boolean(this.cfg.token),
       token_masked: maskToken(this.cfg.token),
@@ -89,10 +83,7 @@ export class DiscordLlmBridge {
       trigger_mode: this.cfg.triggerMode,
       allow_mentions: this.cfg.allowMentions,
       dry_run: this.cfg.dryRun,
-      llm_base_url: this.cfg.llm.baseUrl,
-      llm_max_tokens: this.cfg.llm.maxTokens,
-      llm_health: llmHealth,
-      thermal,
+      ...this.backend.statusSummary(llmHealth),
     };
     this.log.info("check", summary);
     return summary;
@@ -104,18 +95,30 @@ export class DiscordLlmBridge {
       throw new Error("DISCORD_CHANNELS must contain at least one numeric channel ID");
     }
 
-    const llmHealth = await this.llm.health();
+    const llmHealth = await this.backend.health();
     if (!llmHealth.ok) {
-      throw new Error(`Local LLM unhealthy at ${this.cfg.llm.baseUrl}: HTTP ${llmHealth.status}`);
+      throw new Error(
+        "LLM backend (" +
+          this.backend.name +
+          ") unhealthy: HTTP " +
+          llmHealth.status +
+          " " +
+          String(llmHealth.body || "").slice(0, 160)
+      );
     }
-    this.log.info("llm_ready", { baseUrl: this.cfg.llm.baseUrl, model: this.cfg.llm.model });
+    this.log.info("llm_ready", this.backend.readyLogMeta());
 
     const me = await this.api.fetchCurrentUser();
     if (me?.id) this.selfUserId = me.id;
     this.selfUsername = me?.username || null;
     this.selfNames = [me?.global_name, me?.username].filter(Boolean);
-    this.systemPrompt = this._composeStaticSystemPrompt();
+    this.backend.onReady({
+      selfUserId: this.selfUserId,
+      selfUsername: this.selfUsername,
+      selfNames: this.selfNames,
+    });
     this.log.info("discord_auth_ok", {
+      backend: this.backend.name,
       selfUserId: this.selfUserId,
       username: this.selfUsername,
       channels: this.cfg.channels.length,
@@ -134,7 +137,13 @@ export class DiscordLlmBridge {
           type: meta?.type ?? null,
           name: meta?.name ?? null,
         });
-        if (this.cfg.context.seedLimit > 0) {
+        await this.backend.onChannelResolved({
+          channelId: chId,
+          guildId,
+          api: this.api,
+          log: this.log,
+        });
+        if (this.backend.seedLimit > 0) {
           await this._seedChannel(chId);
         }
       } catch (err) {
@@ -153,7 +162,19 @@ export class DiscordLlmBridge {
 
     this.gateway.on("ready", ({ type, data }) => {
       if (data?.user?.id) this.selfUserId = data.user.id;
-      this.log.info("gateway_ready", { type, selfUserId: this.selfUserId });
+      if (data?.user?.username && !this.selfUsername) {
+        this.selfUsername = data.user.username;
+        this.backend.onReady({
+          selfUserId: this.selfUserId,
+          selfUsername: this.selfUsername,
+          selfNames: this.selfNames,
+        });
+      }
+      this.log.info("gateway_ready", {
+        type,
+        backend: this.backend.name,
+        selfUserId: this.selfUserId,
+      });
     });
 
     this.gateway.on("warn", (msg) => this.log.warn("gateway_warn", { msg }));
@@ -172,6 +193,8 @@ export class DiscordLlmBridge {
       if (type === "MESSAGE_CREATE") this._onMessageCreate(data);
       else if (type === "MESSAGE_UPDATE") this._onMessageUpdate(data);
       else if (type === "MESSAGE_DELETE") this._onMessageDelete(data);
+      else if (type === "MESSAGE_REACTION_ADD") this._onReaction(data, 1);
+      else if (type === "MESSAGE_REACTION_REMOVE") this._onReaction(data, -1);
       else if (type === "GUILD_MEMBER_LIST_UPDATE") this._onMemberListUpdate(data);
     });
 
@@ -180,15 +203,17 @@ export class DiscordLlmBridge {
 
   async _seedChannel(channelId) {
     try {
-      const msgs = await this.api.fetchMessages(channelId, this.cfg.context.seedLimit);
+      const guildId = this.channelGuildMap.get(channelId) || null;
+      const msgs = await this.api.fetchMessages(channelId, this.backend.seedLimit);
       if (!Array.isArray(msgs)) return;
       for (const m of msgs.reverse()) {
         this.context.rememberMessageUsers(channelId, m, this.selfUserId);
         if (!m?.content || looksEncrypted(m.content)) continue;
+        this.backend.onRawMessage({ guildId, raw: m.content });
         const isSelf = m.author?.id === this.selfUserId;
         const text = normalizeDiscordText(m.content, m, this.selfUserId, {
           participants: this.context.getParticipants(channelId),
-          maxChars: this.cfg.context.maxMsgChars,
+          maxChars: this.backend.maxMsgChars,
         });
         if (!text) continue;
         const parsedTs = m.timestamp ? Date.parse(m.timestamp) : NaN;
@@ -202,6 +227,19 @@ export class DiscordLlmBridge {
           addressedToSelf: !isSelf && this._shouldRespond(m),
           ts: Number.isFinite(parsedTs) ? parsedTs : Date.now(),
         });
+        if (Array.isArray(m.reactions)) {
+          for (const r of m.reactions) {
+            if (r?.emoji && Number.isFinite(r.count) && r.count > 0) {
+              this.backend.onReaction({
+                channelId,
+                messageId: m.id,
+                emoji: r.emoji,
+                delta: r.count,
+                context: this.context,
+              });
+            }
+          }
+        }
       }
       this.log.debug("channel_seeded", { channelId, count: msgs.length });
     } catch (err) {
@@ -216,7 +254,7 @@ export class DiscordLlmBridge {
     const isSelf = refMsg.author?.id === this.selfUserId;
     const text = normalizeDiscordText(refMsg.content, refMsg, this.selfUserId, {
       participants: this.context.getParticipants(channelId),
-      maxChars: this.cfg.context.maxMsgChars,
+      maxChars: this.backend.maxMsgChars,
     });
     if (!text) return;
     const parsedTs = refMsg.timestamp ? Date.parse(refMsg.timestamp) : NaN;
@@ -230,6 +268,18 @@ export class DiscordLlmBridge {
     });
   }
 
+  _onReaction(d, delta) {
+    const chId = d?.channel_id;
+    if (!chId || !this.cfg.channelSet.has(chId) || !d.message_id || !d.emoji) return;
+    this.backend.onReaction({
+      channelId: chId,
+      messageId: d.message_id,
+      emoji: d.emoji,
+      delta,
+      context: this.context,
+    });
+  }
+
   _onMessageUpdate(d) {
     const chId = d.channel_id;
     if (!chId || !this.cfg.channelSet.has(chId) || !d.content) return;
@@ -238,7 +288,7 @@ export class DiscordLlmBridge {
     const isSelf = d.author?.id === this.selfUserId;
     const text = normalizeDiscordText(d.content, d, this.selfUserId, {
       participants: this.context.getParticipants(chId),
-      maxChars: this.cfg.context.maxMsgChars,
+      maxChars: this.backend.maxMsgChars,
     });
     if (!text) return;
     this.context.record(chId, {
@@ -350,6 +400,9 @@ export class DiscordLlmBridge {
     const raw = String(msg.content || "").trim();
     if (!raw || looksEncrypted(raw)) return;
 
+    const guildId = msg.guild_id || this.channelGuildMap.get(chId) || null;
+    this.backend.onRawMessage({ guildId, raw });
+
     const replyToId = getReplyToId(msg);
 
     if (authorId === this.selfUserId) {
@@ -358,7 +411,7 @@ export class DiscordLlmBridge {
       }
       const selfText = normalizeDiscordText(raw, msg, this.selfUserId, {
         participants: this.context.getParticipants(chId),
-        maxChars: this.cfg.context.maxMsgChars,
+        maxChars: this.backend.maxMsgChars,
       });
       if (selfText) {
         this.context.record(chId, { id: msg.id, role: "assistant", text: selfText, replyToId });
@@ -374,7 +427,7 @@ export class DiscordLlmBridge {
 
     let cleanText = normalizeDiscordText(raw, msg, this.selfUserId, {
       participants: this.context.getParticipants(chId),
-      maxChars: this.cfg.context.maxMsgChars,
+      maxChars: this.backend.maxMsgChars,
     });
     if (this.cfg.triggerMode === "prefix" && cleanText.startsWith(this.cfg.prefix)) {
       cleanText = cleanText.slice(this.cfg.prefix.length).trim();
@@ -400,30 +453,41 @@ export class DiscordLlmBridge {
 
     if (!shouldRespond) return;
 
+    const rate = this.backend.rate;
     const now = Date.now();
     const lastCh = this.lastChannelReplyAt.get(chId) || 0;
     const bypassBusyChannelCd = Boolean(
       this.busy && this.activeJobAuthorId && authorId !== this.activeJobAuthorId
     );
-    if (!bypassBusyChannelCd && now - lastCh < this.cfg.rate.channelCooldownMs) {
+    if (!bypassBusyChannelCd && now - lastCh < rate.channelCooldownMs) {
       this.log.debug("cooldown_channel_skip", {
         chId,
-        waitMs: this.cfg.rate.channelCooldownMs - (now - lastCh),
+        waitMs: rate.channelCooldownMs - (now - lastCh),
       });
       return;
     }
     const lastU = this.lastUserReplyAt.get(authorId) || 0;
-    if (now - lastU < this.cfg.rate.userCooldownMs) {
+    if (now - lastU < rate.userCooldownMs) {
       this.log.debug("cooldown_user_skip", {
         authorId,
-        waitMs: this.cfg.rate.userCooldownMs - (now - lastU),
+        waitMs: rate.userCooldownMs - (now - lastU),
+      });
+      return;
+    }
+
+    const guardCheck = this.backend.canEnqueue({ channelId: chId, authorId });
+    if (!guardCheck.ok) {
+      this.log.warn("backend_guard_skip", {
+        chId,
+        authorId,
+        reason: guardCheck.reason,
       });
       return;
     }
 
     const job = {
       channelId: chId,
-      guildId: msg.guild_id || this.channelGuildMap.get(chId) || null,
+      guildId,
       messageId: msg.id,
       authorId,
       authorHandle,
@@ -431,11 +495,12 @@ export class DiscordLlmBridge {
       prevChannelReplyAt: lastCh,
       prevUserReplyAt: lastU,
     };
+    job.slotKey = this.backend.queueSlotKey(job);
 
-    const existingIdx = this.queue.findIndex((j) => j.channelId === chId);
+    const existingIdx = this.queue.findIndex((j) => j.slotKey === job.slotKey);
     if (existingIdx >= 0) {
       this.queue[existingIdx] = job;
-    } else if (this.queue.length >= this.cfg.rate.maxQueueDepth) {
+    } else if (this.queue.length >= rate.maxQueueDepth) {
       this.log.warn("queue_full_drop", { chId, msgId: msg.id, depth: this.queue.length });
       return;
     } else {
@@ -455,8 +520,9 @@ export class DiscordLlmBridge {
       while (this.queue.length > 0 && !this.stopping) {
         const job = this.queue.shift();
         this.activeJobAuthorId = job.authorId;
+        const rate = this.backend.rate;
 
-        if (Date.now() - job.enqueuedAt > this.cfg.rate.maxJobAgeMs) {
+        if (Date.now() - job.enqueuedAt > rate.maxJobAgeMs) {
           this.log.warn("stale_job_drop", {
             channelId: job.channelId,
             messageId: job.messageId,
@@ -465,33 +531,9 @@ export class DiscordLlmBridge {
           continue;
         }
 
-        if (Date.now() < this.thermalPausedUntil) {
-          this.log.warn("thermal_cooldown_skip", {
-            channelId: job.channelId,
-            messageId: job.messageId,
-            remainingMs: this.thermalPausedUntil - Date.now(),
-          });
-          continue;
-        }
-
-        const gate = checkThermalGate(this.cfg.thermal);
+        const gate = this.backend.checkBeforeGenerate(job);
         if (!gate.ok) {
-          this.thermalPausedUntil = Date.now() + this.cfg.thermal.cooldownMs;
-          this.log.warn("thermal_gate_tripped", {
-            channelId: job.channelId,
-            messageId: job.messageId,
-            reason: gate.reason,
-            pauseMs: this.cfg.thermal.cooldownMs,
-          });
-          continue;
-        }
-
-        const messages = this.context.buildPromptMessages(job.channelId, this.systemPrompt, {
-          targetMessageId: job.messageId,
-          selfHandle: this.selfUsername,
-        });
-        if (messages.length < 2) {
-          this.log.warn("prompt_empty_skip", { channelId: job.channelId, messageId: job.messageId });
+          this.log.warn(gate.event || "backend_gate_skip", gate.meta || { channelId: job.channelId });
           continue;
         }
 
@@ -499,9 +541,14 @@ export class DiscordLlmBridge {
           this.api.triggerTyping(job.channelId).catch(() => {});
         }
 
-        let result;
+        let gen;
         try {
-          result = await this.llm.chat(messages);
+          gen = await this.backend.generate(job, {
+            context: this.context,
+            selfUsername: this.selfUsername,
+            selfNames: this.selfNames,
+            gate,
+          });
         } catch (err) {
           if (this.lastChannelReplyAt.get(job.channelId) === job.enqueuedAt) {
             this.lastChannelReplyAt.set(job.channelId, job.prevChannelReplyAt || 0);
@@ -509,8 +556,11 @@ export class DiscordLlmBridge {
           if (this.lastUserReplyAt.get(job.authorId) === job.enqueuedAt) {
             this.lastUserReplyAt.set(job.authorId, job.prevUserReplyAt || 0);
           }
-          const isUnreachable = /ECONNREFUSED|fetch failed/i.test(String(err?.cause?.message || err?.message || ""));
+          const isUnreachable = /ECONNREFUSED|fetch failed/i.test(
+            String(err?.cause?.message || err?.message || "")
+          );
           this.log.warn(isUnreachable ? "llm_unreachable" : "llm_error", {
+            backend: this.backend.name,
             channelId: job.channelId,
             messageId: job.messageId,
             error: err.message,
@@ -518,22 +568,22 @@ export class DiscordLlmBridge {
           continue;
         }
 
-        let finalText = stripEchoedSpeakerPrefix(result.content, {
-          authorNames: [job.authorHandle, ...this.context.getUserAliases(job.channelId, job.authorId)],
-          selfNames: this.selfNames,
-        });
-
-        if (finalText && this.cfg.allowMentions) {
-          finalText = resolveOutgoingMentions(finalText, this.context.getParticipants(job.channelId), {
-            skipUserId: this.cfg.replyReference ? job.authorId : null,
+        if (gen?.skip) {
+          this.log.warn(gen.skip, {
+            channelId: job.channelId,
+            messageId: job.messageId,
+            ...(gen.meta || {}),
           });
+          continue;
         }
 
-        if (!finalText) {
+        const finalText = gen?.text || "";
+        const reaction = gen?.reaction || null;
+        if (!finalText && !reaction) {
           this.log.warn("llm_empty_reply", {
             channelId: job.channelId,
             messageId: job.messageId,
-            elapsedMs: result.elapsedMs,
+            ...(gen?.meta || {}),
           });
           continue;
         }
@@ -545,67 +595,98 @@ export class DiscordLlmBridge {
           this.log.info("dry_run_reply", {
             channelId: job.channelId,
             replyTo: job.messageId,
-            elapsedMs: result.elapsedMs,
-            promptTokens: result.promptTokens,
-            completionTokens: result.completionTokens,
-            content: finalText,
+            content: finalText || null,
+            reaction,
+            ...(gen.meta || {}),
           });
-          this.context.record(job.channelId, {
-            id: `dry-${Date.now()}`,
-            role: "assistant",
-            text: finalText,
-            replyToId: job.messageId,
-          });
+          if (finalText) {
+            this.context.record(job.channelId, {
+              id: "dry-" + Date.now(),
+              role: "assistant",
+              text: finalText,
+              replyToId: job.messageId,
+            });
+          }
+          this.backend.afterSend(job);
           continue;
         }
 
-        try {
-          const sent = await this.api.sendMessage(job.channelId, finalText, {
-            replyToMessageId: this.cfg.replyReference ? job.messageId : null,
-            replyToGuildId: this.cfg.replyReference ? job.guildId : null,
-          });
-          const firstId = sent?.[0]?.id || null;
-          for (const s of sent || []) {
-            if (s?.id) {
-              this._rememberSentId(s.id);
-              this._rememberSeenId(s.id);
+        let didDeliver = false;
+        if (finalText) {
+          try {
+            const sent = await this.api.sendMessage(job.channelId, finalText, {
+              replyToMessageId: this.cfg.replyReference ? job.messageId : null,
+              replyToGuildId: this.cfg.replyReference ? job.guildId : null,
+            });
+            didDeliver = true;
+            const firstId = sent?.[0]?.id || null;
+            for (const s of sent || []) {
+              if (s?.id) {
+                this._rememberSentId(s.id);
+                this._rememberSeenId(s.id);
+              }
             }
-          }
-          this.context.record(job.channelId, {
-            id: firstId,
-            role: "assistant",
-            text:
-              normalizeDiscordText(finalText, null, this.selfUserId, {
-                participants: this.context.getParticipants(job.channelId),
-                maxChars: this.cfg.context.maxMsgChars,
-              }) || finalText,
-            replyToId: job.messageId,
-          });
-          this.log.info("reply_sent", {
-            channelId: job.channelId,
-            sentId: firstId,
-            chunks: sent.length,
-            elapsedMs: result.elapsedMs,
-            promptTokens: result.promptTokens,
-            completionTokens: result.completionTokens,
-            temps: gate.temps,
-          });
-        } catch (err) {
-          if (err instanceof HttpError && err.isUnknownMessage) {
-            this.log.warn("discord_target_deleted", {
+            this.context.record(job.channelId, {
+              id: firstId,
+              role: "assistant",
+              text:
+                normalizeDiscordText(finalText, null, this.selfUserId, {
+                  participants: this.context.getParticipants(job.channelId),
+                  maxChars: this.backend.maxMsgChars,
+                }) || finalText,
+              replyToId: job.messageId,
+            });
+            this.log.info("reply_sent", {
+              channelId: job.channelId,
+              sentId: firstId,
+              chunks: sent.length,
+              reaction,
+              ...(gen.meta || {}),
+            });
+          } catch (err) {
+            if (err instanceof HttpError && err.isUnknownMessage) {
+              this.log.warn("discord_target_deleted", {
+                channelId: job.channelId,
+                messageId: job.messageId,
+              });
+              continue;
+            }
+            const isAutoMod = err instanceof HttpError && err.isAutoModBlock;
+            this.log.warn(isAutoMod ? "discord_automod_blocked" : "discord_send_error", {
               channelId: job.channelId,
               messageId: job.messageId,
+              status: err instanceof HttpError ? err.status : null,
+              discordCode: err instanceof HttpError ? err.discordCode : null,
+              error: err.message,
             });
             continue;
           }
-          const isAutoMod = err instanceof HttpError && err.isAutoModBlock;
-          this.log.warn(isAutoMod ? "discord_automod_blocked" : "discord_send_error", {
-            channelId: job.channelId,
-            messageId: job.messageId,
-            status: err instanceof HttpError ? err.status : null,
-            discordCode: err instanceof HttpError ? err.discordCode : null,
-            error: err.message,
-          });
+        }
+
+        if (reaction) {
+          try {
+            await this.api.addReaction(job.channelId, job.messageId, reaction);
+            didDeliver = true;
+            if (!finalText) {
+              this.log.info("reaction_sent", {
+                channelId: job.channelId,
+                messageId: job.messageId,
+                reaction,
+                ...(gen.meta || {}),
+              });
+            }
+          } catch (err) {
+            this.log.warn("discord_reaction_error", {
+              channelId: job.channelId,
+              messageId: job.messageId,
+              reaction,
+              error: err.message,
+            });
+          }
+        }
+
+        if (didDeliver) {
+          this.backend.afterSend(job);
         }
       }
     } finally {
@@ -648,7 +729,7 @@ async function main() {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   main().catch((err) => {
-    process.stderr.write(`FATAL: ${err.message}\n`);
+    process.stderr.write("FATAL: " + err.message + "\n");
     process.exit(1);
   });
 }
