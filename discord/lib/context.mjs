@@ -63,10 +63,22 @@ export function stripEchoedSpeakerPrefix(text, { authorNames = [], selfNames = [
   let out = String(text || "").trim();
   if (!out) return "";
 
-  out = out.replace(/^\([^)\r\n]{1,48}\)\s*/, "");
-  out = out.replace(/^\[[^\]\r\n]{1,48}\]\s*/, "");
+  out = out.replace(/^Message to you:\s*/i, "");
+  out = out.replace(/^\([^)\r\n]{1,48}\)\s*:?\s*/, "");
+  out = out.replace(/^\[[^\]\r\n]{1,48}\]\s*:?\s*/, "");
 
-  const names = [...new Set([...authorNames, ...selfNames].filter(isRealName).map((n) => n.trim()))];
+  const cleanSelf = [...new Set(selfNames.filter(isRealName).map((n) => n.trim()))].sort(
+    (a, b) => b.length - a.length
+  );
+  for (const name of cleanSelf) {
+    const esc = escapeRegExp(name);
+    out = out.replace(
+      new RegExp(`^(?:-\\s*)?@[ \\t]*${esc}(?![\\p{L}\\p{N}_])\\s*[:,\\-]?\\s*`, "iu"),
+      ""
+    );
+  }
+
+  const names = [...new Set([...authorNames, ...cleanSelf].filter(isRealName).map((n) => n.trim()))];
   names.sort((a, b) => b.length - a.length);
   for (const name of names) {
     const esc = escapeRegExp(name);
@@ -165,12 +177,12 @@ export function resolveOutgoingMentions(text, participants, { skipUserId = null 
 
 export class ChannelContextStore {
   constructor({
-    maxChainTurns = 6,
-    maxRecentMessages = 4,
-    maxMessages = 8,
-    maxChars = 2200,
-    ttlMs = 600000,
-    bgTtlMs = 90000,
+    maxChainTurns = 4,
+    maxRecentMessages = 2,
+    maxMessages = 6,
+    maxChars = 1800,
+    ttlMs = 300000,
+    bgTtlMs = 45000,
   } = {}) {
     this.maxChainTurns = maxChainTurns;
     this.maxRecentMessages = maxRecentMessages;
@@ -268,7 +280,10 @@ export class ChannelContextStore {
     return [u.handle, u.username, u.nick, u.globalName].filter(isRealName);
   }
 
-  record(channelId, { id = null, role, author = null, text, replyToId = null, ts = null }) {
+  record(
+    channelId,
+    { id = null, role, author = null, text, replyToId = null, addressedToSelf = false, ts = null }
+  ) {
     if (!text) return;
     const stamp = Number.isFinite(ts) ? ts : Date.now();
     const arr = this._bucket(channelId);
@@ -279,6 +294,7 @@ export class ChannelContextStore {
       existing.text = text;
       if (author) existing.author = author;
       if (replyToId && !existing.replyToId) existing.replyToId = replyToId;
+      if (addressedToSelf) existing.addressedToSelf = true;
       return;
     }
 
@@ -288,9 +304,16 @@ export class ChannelContextStore {
       author: author || null,
       text,
       replyToId: replyToId || null,
+      addressedToSelf: Boolean(addressedToSelf),
       ts: stamp,
     };
-    arr.push(entry);
+    if (arr.length === 0 || arr[arr.length - 1].ts <= entry.ts) {
+      arr.push(entry);
+    } else {
+      let ins = arr.length;
+      while (ins > 0 && arr[ins - 1].ts > entry.ts) ins--;
+      arr.splice(ins, 0, entry);
+    }
     if (entry.id) idMap.set(entry.id, entry);
 
     while (arr.length > MAX_STORED_PER_CHANNEL) {
@@ -321,7 +344,18 @@ export class ChannelContextStore {
     return `@${handle}: ${m.text}`;
   }
 
-  buildPromptMessages(channelId, systemPrompt, { targetMessageId = null, now = Date.now() } = {}) {
+  _formatRecentLine(m, idMap) {
+    if (m.role === "assistant") {
+      return `(you): ${m.text}`;
+    }
+    return this._formatEntry(m, idMap);
+  }
+
+  buildPromptMessages(
+    channelId,
+    systemPrompt,
+    { targetMessageId = null, now = Date.now(), selfHandle = null } = {}
+  ) {
     const arr = this.channels.get(channelId) || [];
     if (arr.length === 0) return [];
     const idMap = this._idMap(channelId);
@@ -343,36 +377,75 @@ export class ChannelContextStore {
     const target = arr[targetIdx];
     const estLen = (m) => this._formatEntry(m, idMap).length + 2;
 
-    // 1. Pull direct reply-chain ancestors first (up to maxChainTurns total, within ttlMs)
-    const chain = [target];
-    const chainIds = new Set(target.id ? [target.id] : []);
-    let usedChars = systemPrompt.length + estLen(target);
-    let cur = target;
+    // 1. Pull direct reply-chain ancestors first.
+    // Explicit reply chains strictly follow reply links so unrelated older topics never bleed in.
+    // Implicit same-author @mention stitching runs ONLY when target has no reply arrow.
+    const indexByEntry = new Map();
+    for (let i = 0; i < arr.length; i++) indexByEntry.set(arr[i], i);
 
-    while (cur.replyToId && chain.length < this.maxChainTurns) {
-      if (chainIds.has(cur.replyToId)) break;
-      const parent = idMap.get(cur.replyToId);
+    const allowImplicitStitch = !target.replyToId;
+    const chain = [target];
+    const chainEntries = new Set([target]);
+    const chainIds = new Set(target.id ? [target.id] : []);
+    let usedChars = systemPrompt.length + estLen(target) + 64;
+    let cur = target;
+    let curIdx = targetIdx;
+
+    while (chain.length < this.maxChainTurns) {
+      let parent = null;
+
+      if (cur.replyToId) {
+        const ref = idMap.get(cur.replyToId);
+        if (ref && !chainEntries.has(ref)) parent = ref;
+      } else if (
+        allowImplicitStitch &&
+        cur.role === "user" &&
+        cur.author &&
+        (cur === target || cur.addressedToSelf) &&
+        curIdx > 0
+      ) {
+        const maxGapMs = 90000;
+        const scanFloor = Math.max(0, curIdx - 6);
+        for (let j = curIdx - 1; j >= scanFloor; j--) {
+          const cand = arr[j];
+          if (chainEntries.has(cand)) continue;
+          if (cand.role !== "assistant") continue;
+          if (cur.ts && cand.ts && cur.ts - cand.ts > maxGapMs) break;
+          const repliedParent = cand.replyToId ? idMap.get(cand.replyToId) : null;
+          const matchesAuthor =
+            (repliedParent && repliedParent.author === cur.author) ||
+            (j > 0 && arr[j - 1].role === "user" && arr[j - 1].author === cur.author && arr[j - 1].addressedToSelf);
+          if (matchesAuthor) {
+            parent = cand;
+            break;
+          }
+        }
+      }
+
       if (!parent) break;
       if (chain.length >= 2 && parent.ts && now - parent.ts > this.ttlMs) break;
       const len = estLen(parent);
       if (usedChars + len > this.maxChars) break;
       chain.push(parent);
+      chainEntries.add(parent);
       if (parent.id) chainIds.add(parent.id);
       usedChars += len;
       cur = parent;
+      curIdx = indexByEntry.get(parent) ?? -1;
     }
     chain.reverse();
 
-    // 2. Pull at most maxRecentMessages very recent non-chain messages (within bgTtlMs)
+    // 2. Pull very recent non-chain messages ONLY for standalone mentions (chain.length === 1)
+    // so active reply/stitched threads stay chronologically clean with zero cross-topic bleed.
     const remainingSlots = Math.max(0, this.maxMessages - chain.length);
-    const recentLimit = Math.min(this.maxRecentMessages, remainingSlots);
+    const recentLimit = chain.length === 1 ? Math.min(this.maxRecentMessages, remainingSlots) : 0;
     const recent = [];
     if (recentLimit > 0) {
       for (let i = targetIdx - 1; i >= 0 && recent.length < recentLimit; i--) {
         const m = arr[i];
-        if (m.id && chainIds.has(m.id)) continue;
-        if (m.ts && now - m.ts > this.bgTtlMs) break;
-        const len = estLen(m);
+        if (chainEntries.has(m) || (m.id && chainIds.has(m.id))) continue;
+        if (m.ts && now - m.ts > this.bgTtlMs) continue;
+        const len = this._formatRecentLine(m, idMap).length + 2;
         if (usedChars + len > this.maxChars) break;
         recent.push(m);
         usedChars += len;
@@ -380,19 +453,46 @@ export class ChannelContextStore {
       recent.reverse();
     }
 
-    // Keep multi-turn reply chain contiguous at the end so busy-channel chatter never splits it
-    const ordered = [...recent, ...chain];
+    const out = [{ role: "system", content: systemPrompt }];
+    const recentBlock =
+      recent.length > 0
+        ? `Recent chat (for context only):\n${recent
+            .map((m) => this._formatRecentLine(m, idMap))
+            .join("\n")}`
+        : "";
 
-    while (ordered.length > 1 && ordered[0].role === "assistant") {
-      ordered.shift();
+    let chainStart = 0;
+    const prefixSections = [];
+    if (recentBlock) prefixSections.push(recentBlock);
+
+    // If the chain opens with a standalone assistant message, keep it as text context
+    // instead of dropping it (chat templates require the first non-system turn to be user).
+    while (chainStart < chain.length - 1 && chain[chainStart].role === "assistant") {
+      prefixSections.push(`Your earlier message:\n${chain[chainStart].text}`);
+      chainStart++;
     }
 
-    const out = [{ role: "system", content: systemPrompt }];
-    for (const item of ordered) {
+    for (let i = chainStart; i < chain.length; i++) {
+      const item = chain[i];
+      const isTarget = i === chain.length - 1;
       const formatted = this._formatEntry(item, idMap);
       const prev = out[out.length - 1];
+
+      if (i === chainStart && prefixSections.length > 0) {
+        const header = isTarget ? "Message to you:\n" : "";
+        out.push({
+          role: "user",
+          content: `${prefixSections.join("\n\n")}\n\n${header}${formatted}`,
+        });
+        continue;
+      }
+
       if (prev && prev.role === item.role) {
-        prev.content = `${prev.content}\n${formatted}`;
+        if (isTarget && item.role === "user") {
+          prev.content = `${prev.content}\n\nMessage to you:\n${formatted}`;
+        } else {
+          prev.content = `${prev.content}\n${formatted}`;
+        }
       } else {
         out.push({ role: item.role, content: formatted });
       }

@@ -31,3 +31,4 @@ discord/.env
 *.env.local
 pack-*.txt
 .pack.tmp.*
+discord/few_shot.json

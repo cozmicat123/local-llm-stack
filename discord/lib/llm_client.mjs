@@ -16,8 +16,10 @@ export class LocalLlmClient {
     temperature = 0.7,
     topP = 0.8,
     topK = 20,
+    minP = 0.05,
     repeatPenalty = 1.1,
     presencePenalty = 0.2,
+    fewShot = [],
     timeoutMs = 45000,
   }) {
     this.baseUrl = baseUrl.replace(/\/+$/, "");
@@ -26,15 +28,21 @@ export class LocalLlmClient {
     this.temperature = temperature;
     this.topP = topP;
     this.topK = topK;
+    this.minP = minP;
     this.repeatPenalty = repeatPenalty;
     this.presencePenalty = presencePenalty;
+    this.fewShot = Array.isArray(fewShot) ? fewShot : [];
     this.timeoutMs = timeoutMs;
   }
 
   buildPayload(messages) {
+    const finalMessages =
+      this.fewShot.length > 0 && Array.isArray(messages) && messages[0]?.role === "system"
+        ? [messages[0], ...this.fewShot, ...messages.slice(1)]
+        : messages;
     const payload = {
       model: this.model,
-      messages,
+      messages: finalMessages,
       max_tokens: this.maxTokens,
       temperature: this.temperature,
       top_p: this.topP,
@@ -42,6 +50,9 @@ export class LocalLlmClient {
       stream: false,
       chat_template_kwargs: { enable_thinking: false },
     };
+    if (Number.isFinite(this.minP) && this.minP > 0) {
+      payload.min_p = this.minP;
+    }
     if (Number.isFinite(this.repeatPenalty) && this.repeatPenalty > 0) {
       payload.repeat_penalty = this.repeatPenalty;
     }

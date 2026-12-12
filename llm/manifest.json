@@ -7,10 +7,10 @@
     "subdir": "llama-b13043"
   },
   "model": {
-    "alias": "qwen3.5-4b",
-    "filename": "Qwen3.5-4B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf",
-    "url": "https://huggingface.co/HauhauCS/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive/resolve/main/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf",
-    "sha256": "79e28ecacf84e75b6056cf4059636d435aa9eb67795780f7b7dbc7d32a962741"
+    "alias": "dark-roast-9b",
+    "filename": "Qwen3.5-9B-The-Defiant-Fable-DARK-ROAST-Uncensored-Heretic-NEO-IMATRIX-MAX-MTP.i1-IQ4_NL.gguf",
+    "url": "https://huggingface.co/mradermacher/Qwen3.5-9B-The-Defiant-Fable-DARK-ROAST-Uncensored-Heretic-NEO-IMATRIX-MAX-MTP-i1-GGUF/resolve/main/Qwen3.5-9B-The-Defiant-Fable-DARK-ROAST-Uncensored-Heretic-NEO-IMATRIX-MAX-MTP.i1-IQ4_NL.gguf",
+    "sha256": "6b33a1aa558a213ea38f2ab2e804dc2b5e2ebd3e28c336cb474507d4a7f01280"
   },
   "defaults": {
     "host": "127.0.0.1",
@@ -20,12 +20,17 @@
     "ctx": 4096,
     "parallel": 1,
     "temp": 0.7,
-    "top_p": 0.8,
+    "top_p": 0.85,
     "top_k": 20,
+    "min_p": 0.05,
+    "repeat_penalty": 1.0,
+    "presence_penalty": 0.5,
     "reasoning": "off",
     "reasoning_budget": 0,
-    "start_timeout": 45,
+    "start_timeout": 60,
     "wakelock": false,
-    "allow_non_loopback": false
+    "allow_non_loopback": false,
+    "devices": "HTP0:0,HTP0:1",
+    "split_mode": "layer"
   }
 }

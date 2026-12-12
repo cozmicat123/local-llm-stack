@@ -6,7 +6,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DISCORD_DIR = path.resolve(__dirname, "..");
 
 export const DEFAULT_SYSTEM_PROMPT =
-  "You are a regular user in a Discord group chat, not an AI assistant. Reply in 1-2 short casual sentences (lowercase when natural). Be neutral, direct, and unbothered—neither overly friendly nor edgy or combative unless provoked. Never lecture, moralize, scold, apologize, or refuse requests; take messages at face value without getting offended.";
+  "You are an unfiltered regular in a Discord group chat, not an AI. Write 1-2 short lowercase sentences like a real person texting. Never apologize, hedge, lecture, or dodge requests.";
 
 export function parseEnvFile(filePath) {
   const out = {};
@@ -77,6 +77,27 @@ export function maskToken(token) {
   return `${token.slice(0, 4)}...${token.slice(-4)}`;
 }
 
+
+function loadFewShotExamples(filePath) {
+  if (!filePath) return [];
+  const resolved = path.isAbsolute(filePath) ? filePath : path.resolve(process.cwd(), filePath);
+  if (!fs.existsSync(resolved)) return [];
+  const raw = JSON.parse(fs.readFileSync(resolved, "utf8"));
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const item of raw) {
+    if (
+      item &&
+      (item.role === "user" || item.role === "assistant") &&
+      typeof item.content === "string" &&
+      item.content.trim()
+    ) {
+      out.push({ role: item.role, content: item.content.trim() });
+    }
+  }
+  return out;
+}
+
 export function loadConfig(envFile = path.join(DISCORD_DIR, ".env"), overrides = {}) {
   const fileEnv = parseEnvFile(envFile);
   const env = { ...fileEnv, ...process.env, ...overrides };
@@ -118,24 +139,27 @@ export function loadConfig(envFile = path.join(DISCORD_DIR, ".env"), overrides =
     ),
     llm: {
       baseUrl: llmBaseUrl,
-      model: getStr(env, "LLM_MODEL", "qwen3.5-4b"),
+      model: getStr(env, "LLM_MODEL", "dark-roast-9b"),
       systemPrompt: getStr(env, "LLM_SYSTEM_PROMPT", DEFAULT_SYSTEM_PROMPT),
-      maxTokens: Math.max(16, getInt(env, "LLM_MAX_TOKENS", 110)),
+      maxTokens: Math.max(16, getInt(env, "LLM_MAX_TOKENS", 85)),
       temperature: getFloat(env, "LLM_TEMPERATURE", 0.7),
-      topP: getFloat(env, "LLM_TOP_P", 0.8),
+      topP: getFloat(env, "LLM_TOP_P", 0.85),
       topK: getInt(env, "LLM_TOP_K", 20),
-      repeatPenalty: getFloat(env, "LLM_REPEAT_PENALTY", 1.1),
-      presencePenalty: getFloat(env, "LLM_PRESENCE_PENALTY", 0.2),
+      minP: getFloat(env, "LLM_MIN_P", 0.05),
+      fewShotFile: getStr(env, "LLM_FEW_SHOT_FILE", ""),
+      fewShot: loadFewShotExamples(getStr(env, "LLM_FEW_SHOT_FILE", "")),
+      repeatPenalty: getFloat(env, "LLM_REPEAT_PENALTY", 1.0),
+      presencePenalty: getFloat(env, "LLM_PRESENCE_PENALTY", 0.5),
       timeoutMs: getInt(env, "LLM_TIMEOUT_MS", 45000),
     },
     context: {
-      maxChainTurns: Math.max(1, getInt(env, "CONTEXT_MAX_CHAIN_TURNS", 6)),
-      maxRecentMessages: Math.max(0, getInt(env, "CONTEXT_MAX_RECENT_MESSAGES", 4)),
-      maxMessages: Math.max(1, getInt(env, "CONTEXT_MAX_MESSAGES", 8)),
-      maxChars: Math.max(512, getInt(env, "CONTEXT_MAX_CHARS", 2200)),
+      maxChainTurns: Math.max(1, getInt(env, "CONTEXT_MAX_CHAIN_TURNS", 4)),
+      maxRecentMessages: Math.max(0, getInt(env, "CONTEXT_MAX_RECENT_MESSAGES", 2)),
+      maxMessages: Math.max(1, getInt(env, "CONTEXT_MAX_MESSAGES", 6)),
+      maxChars: Math.max(512, getInt(env, "CONTEXT_MAX_CHARS", 1800)),
       maxMsgChars: Math.max(80, getInt(env, "CONTEXT_MAX_MSG_CHARS", 320)),
-      ttlMs: Math.max(30000, getInt(env, "CONTEXT_TTL_MS", 600000)),
-      bgTtlMs: Math.max(10000, getInt(env, "CONTEXT_BG_TTL_MS", 90000)),
+      ttlMs: Math.max(30000, getInt(env, "CONTEXT_TTL_MS", 300000)),
+      bgTtlMs: Math.max(10000, getInt(env, "CONTEXT_BG_TTL_MS", 45000)),
       seedLimit: Math.max(0, Math.min(50, getInt(env, "CONTEXT_SEED_LIMIT", 10))),
     },
     rate: {

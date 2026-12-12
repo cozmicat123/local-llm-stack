@@ -1,0 +1,69 @@
+=== RUN: phase2-qwen35-9b-sustained-10m | UTC: 2026-12-11T22:03:57Z ===
+IDLE_15S: cpu_pct=0.0 avail_mb=3897 temps={'batt': 29.8, 'shellB': 29.1, 'skin': 28.7, 'cpu0': 36.1, 'npu0': 35.9}
+req=01 t=  7s wall=7.82s pp=111.6 tg=6.75t/s avail=3786MB temps={'batt': 29.8, 'shellB': 29.4, 'skin': 28.7, 'cpu0': 51.8, 'npu0': 65.9}
+req=02 t= 25s wall=5.74s pp=41.6 tg=6.69t/s avail=3725MB temps={'batt': 29.8, 'shellB': 30.3, 'skin': 28.7, 'cpu0': 51.4, 'npu0': 62.7}
+req=03 t= 46s wall=6.17s pp=41.1 tg=6.70t/s avail=3587MB temps={'batt': 29.8, 'shellB': 30.5, 'skin': 29.0, 'cpu0': 51.0, 'npu0': 65.1}
+req=04 t= 68s wall=8.61s pp=44.2 tg=6.78t/s avail=3613MB temps={'batt': 29.9, 'shellB': 30.8, 'skin': 29.2, 'cpu0': 55.8, 'npu0': 67.1}
+req=05 t= 86s wall=6.40s pp=48.9 tg=6.78t/s avail=3568MB temps={'batt': 29.9, 'shellB': 31.7, 'skin': 29.4, 'cpu0': 53.0, 'npu0': 67.1}
+req=06 t=104s wall=4.27s pp=49.2 tg=6.67t/s avail=3503MB temps={'batt': 30.0, 'shellB': 31.5, 'skin': 29.6, 'cpu0': 51.0, 'npu0': 65.1}
+req=07 t=125s wall=5.07s pp=42.7 tg=6.78t/s avail=3478MB temps={'batt': 30.1, 'shellB': 31.2, 'skin': 29.8, 'cpu0': 51.0, 'npu0': 63.9}
+req=08 t=143s wall=3.73s pp=40.8 tg=6.76t/s avail=3772MB temps={'batt': 30.1, 'shellB': 30.8, 'skin': 29.8, 'cpu0': 51.4, 'npu0': 65.1}
+req=09 t=166s wall=6.30s pp=40.0 tg=6.74t/s avail=3942MB temps={'batt': 30.2, 'shellB': 30.9, 'skin': 29.8, 'cpu0': 55.4, 'npu0': 70.2}
+req=10 t=186s wall=6.93s pp=12.5 tg=6.73t/s avail=3993MB temps={'batt': 30.2, 'shellB': 31.5, 'skin': 29.9, 'cpu0': 54.2, 'npu0': 65.5}
+req=11 t=206s wall=6.61s pp=12.8 tg=6.43t/s avail=4037MB temps={'batt': 30.3, 'shellB': 31.7, 'skin': 30.1, 'cpu0': 53.8, 'npu0': 67.1}
+req=12 t=228s wall=8.97s pp=48.5 tg=6.71t/s avail=4196MB temps={'batt': 30.5, 'shellB': 32.0, 'skin': 31.2, 'cpu0': 57.7, 'npu0': 71.4}
+req=13 t=246s wall=6.98s pp=45.1 tg=6.63t/s avail=3544MB temps={'batt': 30.6, 'shellB': 32.8, 'skin': 31.2, 'cpu0': 56.5, 'npu0': 70.6}
+req=14 t=267s wall=7.69s pp=39.8 tg=6.53t/s avail=3472MB temps={'batt': 30.7, 'shellB': 33.0, 'skin': 31.6, 'cpu0': 56.5, 'npu0': 67.8}
+req=15 t=285s wall=5.50s pp=13.2 tg=6.79t/s avail=3391MB temps={'batt': 30.8, 'shellB': 33.1, 'skin': 31.5, 'cpu0': 58.1, 'npu0': 71.8}
+req=16 t=304s wall=4.88s pp=12.7 tg=6.44t/s avail=3339MB temps={'batt': 31.0, 'shellB': 33.3, 'skin': 31.5, 'cpu0': 54.2, 'npu0': 64.7}
+req=17 t=325s wall=5.68s pp=46.0 tg=6.75t/s avail=3458MB temps={'batt': 31.1, 'shellB': 33.1, 'skin': 31.5, 'cpu0': 53.8, 'npu0': 67.4}
+req=18 t=343s wall=3.95s pp=12.6 tg=6.72t/s avail=3390MB temps={'batt': 31.2, 'shellB': 33.0, 'skin': 31.4, 'cpu0': 54.6, 'npu0': 67.4}
+req=19 t=366s wall=6.84s pp=42.9 tg=6.77t/s avail=4273MB temps={'batt': 31.2, 'shellB': 32.7, 'skin': 31.3, 'cpu0': 56.5, 'npu0': 71.0}
+req=20 t=383s wall=3.76s pp=12.6 tg=6.79t/s avail=4265MB temps={'batt': 31.2, 'shellB': 32.8, 'skin': 31.2, 'cpu0': 51.8, 'npu0': 65.1}
+req=21 t=405s wall=5.11s pp=12.7 tg=6.96t/s avail=3340MB temps={'batt': 31.2, 'shellB': 31.8, 'skin': 31.2, 'cpu0': 59.7, 'npu0': 69.0}
+req=22 t=426s wall=6.40s pp=46.1 tg=6.46t/s avail=3758MB temps={'batt': 31.3, 'shellB': 33.1, 'skin': 32.0, 'cpu0': 54.2, 'npu0': 66.3}
+req=23 t=446s wall=6.70s pp=13.0 tg=6.80t/s avail=3794MB temps={'batt': 31.4, 'shellB': 33.1, 'skin': 31.8, 'cpu0': 55.8, 'npu0': 70.2}
+req=24 t=464s wall=4.54s pp=50.4 tg=6.68t/s avail=3826MB temps={'batt': 31.5, 'shellB': 33.3, 'skin': 31.8, 'cpu0': 55.0, 'npu0': 68.2}
+req=25 t=487s wall=7.29s pp=43.5 tg=6.60t/s avail=3365MB temps={'batt': 31.7, 'shellB': 33.8, 'skin': 32.2, 'cpu0': 63.6, 'npu0': 75.7}
+req=26 t=507s wall=7.60s pp=40.0 tg=7.04t/s avail=2959MB temps={'batt': 31.8, 'shellB': 34.7, 'skin': 32.7, 'cpu0': 61.6, 'npu0': 73.8}
+req=27 t=523s wall=3.50s pp=13.2 tg=6.71t/s avail=2880MB temps={'batt': 32.0, 'shellB': 35.1, 'skin': 32.7, 'cpu0': 58.1, 'npu0': 69.8}
+req=28 t=549s wall=9.30s pp=12.8 tg=6.59t/s avail=2912MB temps={'batt': 32.1, 'shellB': 35.2, 'skin': 32.7, 'cpu0': 60.1, 'npu0': 73.0}
+req=29 t=566s wall=6.91s pp=12.7 tg=6.59t/s avail=2651MB temps={'batt': 32.2, 'shellB': 35.0, 'skin': 32.7, 'cpu0': 62.8, 'npu0': 71.8}
+req=30 t=585s wall=5.64s pp=48.9 tg=6.58t/s avail=3018MB temps={'batt': 32.3, 'shellB': 34.9, 'skin': 32.8, 'cpu0': 56.9, 'npu0': 68.2}
+SUMMARY_JSON: {
+  "duration_s": 600.0,
+  "requests": 30,
+  "avg_tg_tps": 6.7,
+  "first5_tg_tps": 6.74,
+  "last5_tg_tps": 6.7,
+  "min_tg_tps": 6.43,
+  "max_wall_s": 9.3,
+  "avg_cpu_pct": 2.31,
+  "idle_cpu_pct": 0.0,
+  "think_leaks": 0,
+  "start_temps_c": {
+    "batt": 29.8,
+    "shellB": 29.1,
+    "skin": 28.7,
+    "cpu0": 36.1,
+    "npu0": 35.9
+  },
+  "peak_temps_c": {
+    "batt": 32.3,
+    "shellB": 35.2,
+    "skin": 32.8,
+    "cpu0": 63.6,
+    "npu0": 75.7
+  },
+  "end_temps_c": {
+    "batt": 32.3,
+    "shellB": 34.8,
+    "skin": 32.8,
+    "cpu0": 41.6,
+    "npu0": 41.4
+  },
+  "end_avail_mb": 3046
+}
+
+FINAL_EXIT_CODE=0
+<<<END_OF_FILE: out-local-llm-stack.txt | run=phase2-qwen35-9b-sustained-10m | sha256=bb8001132709ed00f147e04659bb022f53670fd1ffb1bba0bbf1d85a2e1b17f2>>>

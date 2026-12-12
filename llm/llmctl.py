@@ -36,6 +36,8 @@ def load_config() -> dict:
     env_map = {
         "LLM_HOST": ("host", str),
         "LLM_PORT": ("port", int),
+        "LLM_DEVICES": ("devices", str),
+        "LLM_SPLIT_MODE": ("split_mode", str),
         "LLM_POWER_MODE": ("power_mode", str),
         "LLM_THREADS": ("threads", int),
         "LLM_CTX": ("ctx", int),
@@ -43,6 +45,9 @@ def load_config() -> dict:
         "LLM_TEMP": ("temp", float),
         "LLM_TOP_P": ("top_p", float),
         "LLM_TOP_K": ("top_k", int),
+        "LLM_MIN_P": ("min_p", float),
+        "LLM_REPEAT_PENALTY": ("repeat_penalty", float),
+        "LLM_PRESENCE_PENALTY": ("presence_penalty", float),
         "LLM_REASONING": ("reasoning", str),
         "LLM_REASONING_BUDGET": ("reasoning_budget", int),
         "LLM_START_TIMEOUT": ("start_timeout", int),
@@ -157,7 +162,9 @@ def cmd_start(cfg: dict) -> int:
     prev_ld = env.get("LD_LIBRARY_PATH", "")
     env["LD_LIBRARY_PATH"] = f"{lib}:/vendor/lib64" + (f":{prev_ld}" if prev_ld else "")
     env["ADSP_LIBRARY_PATH"] = f"{lib};/vendor/lib/rfsa/adsp;/system/lib/rfsa/adsp"
-    env["GGML_HEXAGON_DEVICES"] = "HTP0"
+    devices = str(cfg.get("devices") or "HTP0")
+    split_mode = str(cfg.get("split_mode") or "").strip()
+    env["GGML_HEXAGON_DEVICES"] = devices
     env["GGML_HEXAGON_POWER_MODE"] = str(cfg["power_mode"])
     env["GGML_HEXAGON_OPPOLL"] = "0"
     env["GGML_HEXAGON_HOSTBUF"] = "0"
@@ -170,7 +177,8 @@ def cmd_start(cfg: dict) -> int:
         "--port", str(cfg["port"]),
         "--no-webui",
         "-fit", "off",
-        "-dev", "HTP0",
+        "-dev", devices,
+        *(["-sm", split_mode] if split_mode else []),
         "-ngl", "99",
         "-lm", "none",
         "--no-host",
@@ -183,6 +191,9 @@ def cmd_start(cfg: dict) -> int:
         "--temp", str(cfg["temp"]),
         "--top-p", str(cfg["top_p"]),
         "--top-k", str(cfg["top_k"]),
+        "--min-p", str(cfg.get("min_p", 0.05)),
+        "--repeat-penalty", str(cfg.get("repeat_penalty", 1.0)),
+        "--presence-penalty", str(cfg.get("presence_penalty", 0.5)),
     ]
 
     t0 = time.monotonic()
@@ -209,7 +220,7 @@ def cmd_start(cfg: dict) -> int:
         ok, _ = check_health(cfg["base_url"], timeout=1.5)
         if ok:
             dt = time.monotonic() - t0
-            print(f"OK: llama-server ready in {dt:.2f}s (pid={proc.pid}, url={cfg['base_url']}, alias={cfg['model_alias']}, power={cfg['power_mode']})")
+            print(f"OK: llama-server ready in {dt:.2f}s (pid={proc.pid}, url={cfg['base_url']}, alias={cfg['model_alias']}, devices={devices}, power={cfg['power_mode']})")
             print(format_sensors(read_sensors()))
             return 0
         time.sleep(0.5)
@@ -269,11 +280,21 @@ def cmd_status(cfg: dict) -> int:
     except OSError:
         pass
     ok, body = check_health(cfg["base_url"])
+    live_alias = cfg["model_alias"]
+    if ok:
+        try:
+            _, mbody = http_get_json(f"{cfg['base_url']}/v1/models", timeout=2.0)
+            models = mbody.get("data") or []
+            if models and models[0].get("id"):
+                live_alias = models[0]["id"]
+        except Exception:
+            pass
     print("state:   RUNNING")
     print(f"pid:     {pid}")
     print(f"rss:     {rss}")
     print(f"url:     {cfg['base_url']}")
-    print(f"alias:   {cfg['model_alias']}")
+    print(f"alias:   {live_alias}")
+    print(f"devices: {cfg.get('devices', 'HTP0')}")
     print(f"power:   {cfg['power_mode']}")
     print(f"health:  {json.dumps(body) if ok else 'UNHEALTHY'}")
     print(sensors)
@@ -303,6 +324,9 @@ def cmd_chat(cfg: dict, prompt: str, max_tokens: int) -> int:
         "temperature": cfg["temp"],
         "top_p": cfg["top_p"],
         "top_k": cfg["top_k"],
+        "min_p": cfg.get("min_p", 0.05),
+        "repeat_penalty": cfg.get("repeat_penalty", 1.0),
+        "presence_penalty": cfg.get("presence_penalty", 0.5),
         "max_tokens": max_tokens,
     }
     if cfg["reasoning"] == "off":

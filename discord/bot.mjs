@@ -66,18 +66,16 @@ export class DiscordLlmBridge {
 
     this.queue = [];
     this.busy = false;
+    this.activeJobAuthorId = null;
     this.stopping = false;
   }
 
   _composeStaticSystemPrompt() {
-    const tail = ["Never copy usernames or reply prefixes into your reply."];
-    if (this.cfg.allowMentions) {
-      tail.push("To ping another user, write @username (never ping the person you are replying to).");
-    }
-    if (this.selfUsername) {
-      tail.push(`Your Discord handle is @${this.selfUsername}.`);
-    }
-    return `${this.cfg.llm.systemPrompt.trim()}\n${tail.join(" ")}`;
+    const base = this.cfg.llm.systemPrompt.trim();
+    const rule = this.cfg.allowMentions
+      ? "Reply directly without a speaker prefix. If told to ping someone, you must write their exact @handle including the @ symbol."
+      : "Reply directly without a speaker prefix.";
+    return base ? `${base}\n${rule}` : rule;
   }
 
   async check() {
@@ -201,6 +199,7 @@ export class DiscordLlmBridge {
           author: isSelf ? null : resolveAuthorHandle(m),
           text,
           replyToId: getReplyToId(m),
+          addressedToSelf: !isSelf && this._shouldRespond(m),
           ts: Number.isFinite(parsedTs) ? parsedTs : Date.now(),
         });
       }
@@ -272,13 +271,25 @@ export class DiscordLlmBridge {
     }
     if (isDm || mode === "all") return true;
 
-    const mentioned =
-      Array.isArray(msg.mentions) && msg.mentions.some((u) => u?.id === this.selfUserId);
+    const explicitIds = [...raw.matchAll(/<@!?(\d+)>/g)].map((m) => m[1]);
+    const explicitSelf = Boolean(this.selfUserId && explicitIds.includes(this.selfUserId));
+    const leadOtherMatch = raw.match(/^(?:(?:hey|yo|oi|sup|hi)\s+)?<@!?(\d+)>/i);
+    const addressedToOther = Boolean(
+      leadOtherMatch && this.selfUserId && leadOtherMatch[1] !== this.selfUserId
+    );
+
+    if (addressedToOther) return false;
+
     const refId = getReplyToId(msg);
     const repliedToSelf =
       msg?.referenced_message?.author?.id === this.selfUserId ||
       Boolean(refId && this.sentMessageIds.has(refId));
-    return mentioned || repliedToSelf;
+    if (repliedToSelf) return true;
+
+    const mentioned =
+      explicitSelf ||
+      (Array.isArray(msg.mentions) && msg.mentions.some((u) => u?.id === this.selfUserId));
+    return mentioned;
   }
 
   _rememberSentId(id) {
@@ -368,8 +379,9 @@ export class DiscordLlmBridge {
     if (this.cfg.triggerMode === "prefix" && cleanText.startsWith(this.cfg.prefix)) {
       cleanText = cleanText.slice(this.cfg.prefix.length).trim();
     }
+    const shouldRespond = this._shouldRespond(msg);
     if (!cleanText) {
-      if (replyToId && this._shouldRespond(msg)) {
+      if (replyToId && shouldRespond) {
         cleanText = "(pinged)";
       } else {
         return;
@@ -383,13 +395,17 @@ export class DiscordLlmBridge {
       author: authorHandle,
       text: cleanText,
       replyToId,
+      addressedToSelf: shouldRespond,
     });
 
-    if (!this._shouldRespond(msg)) return;
+    if (!shouldRespond) return;
 
     const now = Date.now();
     const lastCh = this.lastChannelReplyAt.get(chId) || 0;
-    if (now - lastCh < this.cfg.rate.channelCooldownMs) {
+    const bypassBusyChannelCd = Boolean(
+      this.busy && this.activeJobAuthorId && authorId !== this.activeJobAuthorId
+    );
+    if (!bypassBusyChannelCd && now - lastCh < this.cfg.rate.channelCooldownMs) {
       this.log.debug("cooldown_channel_skip", {
         chId,
         waitMs: this.cfg.rate.channelCooldownMs - (now - lastCh),
@@ -412,6 +428,8 @@ export class DiscordLlmBridge {
       authorId,
       authorHandle,
       enqueuedAt: now,
+      prevChannelReplyAt: lastCh,
+      prevUserReplyAt: lastU,
     };
 
     const existingIdx = this.queue.findIndex((j) => j.channelId === chId);
@@ -436,6 +454,7 @@ export class DiscordLlmBridge {
     try {
       while (this.queue.length > 0 && !this.stopping) {
         const job = this.queue.shift();
+        this.activeJobAuthorId = job.authorId;
 
         if (Date.now() - job.enqueuedAt > this.cfg.rate.maxJobAgeMs) {
           this.log.warn("stale_job_drop", {
@@ -469,6 +488,7 @@ export class DiscordLlmBridge {
 
         const messages = this.context.buildPromptMessages(job.channelId, this.systemPrompt, {
           targetMessageId: job.messageId,
+          selfHandle: this.selfUsername,
         });
         if (messages.length < 2) {
           this.log.warn("prompt_empty_skip", { channelId: job.channelId, messageId: job.messageId });
@@ -483,7 +503,14 @@ export class DiscordLlmBridge {
         try {
           result = await this.llm.chat(messages);
         } catch (err) {
-          this.log.warn("llm_error", {
+          if (this.lastChannelReplyAt.get(job.channelId) === job.enqueuedAt) {
+            this.lastChannelReplyAt.set(job.channelId, job.prevChannelReplyAt || 0);
+          }
+          if (this.lastUserReplyAt.get(job.authorId) === job.enqueuedAt) {
+            this.lastUserReplyAt.set(job.authorId, job.prevUserReplyAt || 0);
+          }
+          const isUnreachable = /ECONNREFUSED|fetch failed/i.test(String(err?.cause?.message || err?.message || ""));
+          this.log.warn(isUnreachable ? "llm_unreachable" : "llm_error", {
             channelId: job.channelId,
             messageId: job.messageId,
             error: err.message,
@@ -539,7 +566,10 @@ export class DiscordLlmBridge {
           });
           const firstId = sent?.[0]?.id || null;
           for (const s of sent || []) {
-            if (s?.id) this._rememberSentId(s.id);
+            if (s?.id) {
+              this._rememberSentId(s.id);
+              this._rememberSeenId(s.id);
+            }
           }
           this.context.record(job.channelId, {
             id: firstId,
@@ -579,6 +609,7 @@ export class DiscordLlmBridge {
         }
       }
     } finally {
+      this.activeJobAuthorId = null;
       this.busy = false;
     }
   }

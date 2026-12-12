@@ -301,7 +301,7 @@ async function run() {
   assert.equal(getUserIdFromToken(fakeToken), fakeUserId, "token userId decode");
 
   // 1. LLM client payload & <think> stripping
-  const testLlm = new LocalLlmClient({ baseUrl: "http://127.0.0.1:18080", model: "qwen3.5-4b", maxTokens: 110 });
+  const testLlm = new LocalLlmClient({ baseUrl: "http://127.0.0.1:18080", model: "dark-roast-9b", maxTokens: 110 });
   const payload = testLlm.buildPayload([{ role: "user", content: "hi" }]);
   assert.deepEqual(payload.chat_template_kwargs, { enable_thinking: false }, "enable_thinking=false required");
   assert.equal(payload.max_tokens, 110, "tight max_tokens");
@@ -347,6 +347,7 @@ async function run() {
   }
   assert.equal(chainPrompt[1].role, "user");
   assert.ok(chainPrompt[1].content.includes("@alice: my favorite number is 42"), "reply-chain root preserved");
+  assert.equal(chainPrompt[1].content.includes("unrelated spam"), false, "busy chatter must not bleed into explicit reply chain");
   assert.equal(chainPrompt[2].role, "assistant");
   assert.equal(chainPrompt[2].content, "noted, 42 it is");
   assert.equal(chainPrompt[3].role, "user");
@@ -366,12 +367,66 @@ async function run() {
   const oldParentPrompt = ctxStore.buildPromptMessages("c2b", "STATIC_SYS", { targetMessageId: "old2", now });
   assert.ok(oldParentPrompt[1].content.includes("@bob: old parent topic"), "immediate reply parent preserved past ttlMs");
 
-  // Third-party reply chain formatted cleanly
+  // Third-party reply chain formatted cleanly with target isolated
   ctxStore.record("c3", { id: "t1", role: "user", author: "bob", text: "rust beats go", ts: now - 150000 });
   ctxStore.record("c3", { id: "t2", role: "user", author: "alice", text: "is he right?", replyToId: "t1", ts: now });
   const thirdPartyPrompt = ctxStore.buildPromptMessages("c3", "STATIC_SYS", { targetMessageId: "t2", now });
   assert.ok(thirdPartyPrompt[1].content.includes("@bob: rust beats go"));
-  assert.ok(thirdPartyPrompt[1].content.includes("@alice (replying to @bob): is he right?"));
+  assert.ok(thirdPartyPrompt[1].content.includes("Message to you:\n@alice (replying to @bob): is he right?"));
+
+  // Busy-channel background chatter (including an unrelated prior bot reply) must be quarantined from target
+  ctxStore.record("c4", { id: "b1", role: "assistant", text: "gigachad mode activated.", ts: now - 30000 });
+  ctxStore.record("c4", { id: "b2", role: "user", author: "frosty", text: "peanut native is slop", ts: now - 10000 });
+  ctxStore.record("c4", { id: "b3", role: "user", author: "vicezedo", text: "ping @ahmedoope", ts: now });
+  const bgQuarantine = ctxStore.buildPromptMessages("c4", "STATIC_SYS", {
+    targetMessageId: "b3",
+    now,
+    selfHandle: "larp1ss0",
+  });
+  assert.equal(bgQuarantine.length, 2, "non-chain assistant must not create fake assistant turn");
+  assert.ok(bgQuarantine[1].content.includes("Recent chat (for context only):\n(you): gigachad mode activated."));
+  assert.ok(bgQuarantine[1].content.includes("@frosty: peanut native is slop"));
+  assert.ok(bgQuarantine[1].content.endsWith("Message to you:\n@vicezedo: ping @ahmedoope"));
+
+  // Standalone bot message replied to directly must be kept as text context instead of dropped
+  ctxStore.record("c5", { id: "a1", role: "assistant", text: "standing by", ts: now - 20000 });
+  ctxStore.record("c5", { id: "a2", role: "user", author: "alice", text: "still awake?", replyToId: "a1", ts: now });
+  const orphanBotReply = ctxStore.buildPromptMessages("c5", "STATIC_SYS", { targetMessageId: "a2", now });
+  assert.equal(orphanBotReply.length, 2);
+  assert.ok(orphanBotReply[1].content.includes("Your earlier message:\nstanding by"));
+  assert.ok(orphanBotReply[1].content.endsWith("Message to you:\n@alice: still awake?"));
+
+  // Implicit @mention thread stitching: another bot/user pings @Self across 5 turns WITHOUT Discord reply arrow
+  ctxStore.record("c6", { id: "d1", role: "user", author: "crueter", text: "defend your socks or admit defeat", addressedToSelf: true, ts: now - 60000 });
+  ctxStore.record("c6", { id: "d2", role: "assistant", text: "socks clear easily", replyToId: "d1", ts: now - 50000 });
+  ctxStore.record("c6", { id: "d3", role: "user", author: "crueter", text: "cotton is a lie, posture wins", addressedToSelf: true, ts: now - 40000 });
+  ctxStore.record("c6", { id: "d4", role: "assistant", text: "posture is cope", replyToId: "d3", ts: now - 30000 });
+  ctxStore.record("c6", { id: "d5", role: "user", author: "bystander", text: "random unrelated chatter", addressedToSelf: false, ts: now - 15000 });
+  ctxStore.record("c6", { id: "d6", role: "user", author: "crueter", text: "armpits win the war", addressedToSelf: true, ts: now });
+  const stitched = ctxStore.buildPromptMessages("c6", "STATIC_SYS", { targetMessageId: "d6", now });
+  assert.equal(stitched.length, 6, "5 alternating turns (sys + u/a/u/a/u) stitched without replyToId");
+  assert.equal(stitched[1].content.includes("unrelated chatter"), false, "bystander chatter must not bleed into stitched thread");
+  assert.ok(stitched[1].content.includes("@crueter: defend your socks or admit defeat"), "opening premise preserved");
+  assert.equal(stitched[2].role, "assistant");
+  assert.equal(stitched[2].content, "socks clear easily");
+  assert.equal(stitched[3].role, "user");
+  assert.equal(stitched[3].content, "@crueter: cotton is a lie, posture wins");
+  assert.equal(stitched[4].role, "assistant");
+  assert.equal(stitched[4].content, "posture is cope");
+  assert.equal(stitched[5].role, "user");
+  assert.equal(stitched[5].content, "@crueter: armpits win the war");
+
+  // Explicit reply chain must NEVER bridge across non-reply gaps into older unrelated topics
+  ctxStore.record("c7", { id: "e1", role: "user", author: "vicezedo", text: "old topic slavery", addressedToSelf: true, ts: now - 60000 });
+  ctxStore.record("c7", { id: "e2", role: "assistant", text: "endless coffee supply", replyToId: "e1", ts: now - 55000 });
+  ctxStore.record("c7", { id: "e3", role: "user", author: "vicezedo", text: "debate gender", addressedToSelf: true, ts: now - 30000 });
+  ctxStore.record("c7", { id: "e4", role: "assistant", text: "men would cook more", replyToId: "e3", ts: now - 25000 });
+  ctxStore.record("c7", { id: "e5", role: "user", author: "vicezedo", text: "new question about history", replyToId: "e4", addressedToSelf: true, ts: now });
+  const isolated = ctxStore.buildPromptMessages("c7", "STATIC_SYS", { targetMessageId: "e5", now });
+  const joinedIso = isolated.map((m) => m.content).join("\n");
+  assert.equal(isolated.length, 4, "only explicit reply chain e3->e4->e5 included");
+  assert.equal(joinedIso.includes("endless coffee supply"), false, "unrelated older topic must NOT bleed across reply boundary");
+  assert.equal(joinedIso.includes("old topic slavery"), false, "unrelated older prompt must NOT bleed across reply boundary");
 
   // 3. Clean @username handles, custom emoji stripping, speaker prefix stripping, space/Unicode mentions
   assert.equal(
@@ -389,9 +444,14 @@ async function run() {
     "custom emoji stripped, clean @username mention, CDN collapsed"
   );
   assert.equal(
-    stripEchoedSpeakerPrefix("(vicezedo) @vicezedo: hello", { authorNames: ["vicezedo"], selfNames: ["larp1ss0"] }),
+    stripEchoedSpeakerPrefix("Message to you: (vicezedo) @vicezedo: hello", { authorNames: ["vicezedo"], selfNames: ["larp1ss0"] }),
     "hello",
-    "strip echoed speaker prefixes"
+    "strip echoed speaker prefixes and target header"
+  );
+  assert.equal(
+    stripEchoedSpeakerPrefix("@larp1ss0 fine, you win", { authorNames: ["crueter"], selfNames: ["larp1ss0"] }),
+    "fine, you win",
+    "strip leading self-handle even without colon"
   );
 
   ctxStore.rememberUser("c1", { id: "111", username: "vicezedo", global_name: "vicezedo" });
@@ -448,7 +508,7 @@ async function run() {
     DISCORD_API_BASE: mock.apiBase,
     DISCORD_GATEWAY_URL: mock.wsUrl,
     LLM_BASE_URL: "http://127.0.0.1:18080",
-    LLM_MODEL: "qwen3.5-4b",
+    LLM_MODEL: "dark-roast-9b",
     LLM_MAX_TOKENS: "64",
     COOLDOWN_CHANNEL_MS: "600",
     COOLDOWN_USER_MS: "400",
@@ -479,8 +539,59 @@ async function run() {
 
   // Capture static system prompt before turns & verify protocol rules survive custom prompt
   const sysPromptBefore = bridge.systemPrompt;
-  assert.ok(sysPromptBefore.includes("@self_user"), "static handle present");
-  assert.ok(sysPromptBefore.includes("write @username"), "static mention rule present");
+  assert.equal(sysPromptBefore.includes("@self_user"), false, "self handle must NOT be injected into system prompt");
+  assert.ok(sysPromptBefore.includes("exact @handle"), "static mention rule present");
+  assert.equal(sysPromptBefore.includes("@username"), false, "must NOT include literal @username placeholder");
+
+  // Trigger routing checks: ignore messages addressed to another user
+  assert.equal(
+    bridge._shouldRespond({
+      guild_id: "700000000000000001",
+      content: "<@900000000000000051> thoughts?",
+      mentions: [{ id: "900000000000000051" }, { id: fakeUserId }],
+      referenced_message: { id: "100000000000000002", author: { id: fakeUserId } },
+    }),
+    false,
+    "must NOT butt in when reply to bot opens with @OtherUser"
+  );
+  assert.equal(
+    bridge._shouldRespond({
+      guild_id: "700000000000000001",
+      content: `<@900000000000000051> ping <@${fakeUserId}>`,
+      mentions: [{ id: "900000000000000051" }, { id: fakeUserId }],
+    }),
+    false,
+    "must NOT trigger on '@OtherUser ping @Self'"
+  );
+  assert.equal(
+    bridge._shouldRespond({
+      guild_id: "700000000000000001",
+      content: `hey <@900000000000000051> check this`,
+      mentions: [{ id: "900000000000000051" }],
+      referenced_message: { id: "100000000000000002", author: { id: fakeUserId } },
+    }),
+    false,
+    "must NOT butt in when reply to bot explicitly pings only another user"
+  );
+  assert.equal(
+    bridge._shouldRespond({
+      guild_id: "700000000000000001",
+      content: `<@${fakeUserId}> ping <@900000000000000099>`,
+      mentions: [{ id: fakeUserId }, { id: "900000000000000099" }],
+    }),
+    true,
+    "must trigger when message addresses @Self"
+  );
+  assert.equal(
+    bridge._shouldRespond({
+      guild_id: "700000000000000001",
+      content: "ping <@900000000000000051>",
+      mentions: [{ id: "900000000000000051" }],
+      referenced_message: { id: "100000000000000002", author: { id: fakeUserId } },
+    }),
+    true,
+    "must trigger when reply to bot asks to ping @OtherUser"
+  );
 
   // Test A: live reply with 429 retry + safe allowed_mentions + zero reactions
   await mock.activeConn.sendCompressed({
@@ -533,6 +644,54 @@ async function run() {
   const postedB = mock.postedMessages[1];
   assert.ok(postedB.content.toLowerCase().includes("banana"), `reply-chain recall expected banana, got: ${postedB.content}`);
 
+  // Test B2: Busy-channel distraction + direct ping request -> bot must obey target, not answer background chatter
+  await new Promise((r) => setTimeout(r, 700));
+  await mock.activeConn.sendCompressed({
+    op: 0, t: "MESSAGE_CREATE", s: 121,
+    d: {
+      id: "1000000000000000301",
+      channel_id: "800000000000000001",
+      guild_id: "700000000000000001",
+      content: "Some guy is preaching that peanut native is not slop",
+      author: { id: "900000000000000050", username: "frosty" },
+    },
+  });
+  await mock.activeConn.sendCompressed({
+    op: 0, t: "MESSAGE_CREATE", s: 122,
+    d: {
+      id: "1000000000000000302",
+      channel_id: "800000000000000001",
+      guild_id: "700000000000000001",
+      content: "peanut native is artisanal hand pressed slop",
+      author: { id: "900000000000000051", username: "crueter" },
+    },
+  });
+  await mock.activeConn.sendCompressed({
+    op: 0, t: "MESSAGE_CREATE", s: 123,
+    d: {
+      id: "1000000000000000303",
+      channel_id: "800000000000000001",
+      guild_id: "700000000000000001",
+      content: `<@${fakeUserId}> ping <@900000000000000099>`,
+      author: { id: "900000000000000003", username: "vicezedo" },
+      mentions: [
+        { id: fakeUserId, username: "self_user" },
+        { id: "900000000000000099", username: "ahmedoope" },
+      ],
+    },
+  });
+  await waitFor(() => mock.postedMessages.length >= 3, 25000, "live busy-channel ping reply posted");
+  const postedB2 = mock.postedMessages[2];
+  assert.ok(
+    postedB2.content.includes("<@900000000000000099>"),
+    `expected resolved ping <@900000000000000099> under busy chatter, got: ${postedB2.content}`
+  );
+  assert.equal(
+    postedB2.content.toLowerCase().includes("peanut"),
+    false,
+    `bot must not get hijacked by background peanut chatter, got: ${postedB2.content}`
+  );
+
   // Test C: AutoMod block (200000) -> silent log ONLY, zero public notice, zero reactions
   await new Promise((r) => setTimeout(r, 700));
   mock.autoModBlockNext = true;
@@ -549,7 +708,7 @@ async function run() {
   });
   await waitFor(() => mock.autoModHits >= 1, 25000, "AutoMod 200000 hit");
   await new Promise((r) => setTimeout(r, 300));
-  assert.equal(mock.postedMessages.length, 2, "AutoMod block must NOT post public notice");
+  assert.equal(mock.postedMessages.length, 3, "AutoMod block must NOT post public notice");
   assert.equal(mock.reactionsAdded.length, 0, "AutoMod block must NOT add reaction");
 
   // Test D: Deleted target (50035) -> silent log ONLY, zero public notice, zero reactions
@@ -568,7 +727,7 @@ async function run() {
   });
   await waitFor(() => mock.unknownRefHits >= 1, 25000, "50035 unknown ref hit");
   await new Promise((r) => setTimeout(r, 300));
-  assert.equal(mock.postedMessages.length, 2, "deleted target must NOT post public notice");
+  assert.equal(mock.postedMessages.length, 3, "deleted target must NOT post public notice");
   assert.equal(mock.reactionsAdded.length, 0, "deleted target must NOT add reaction");
 
   // Test E: OP 7 RECONNECT -> OP 6 RESUME
@@ -607,6 +766,7 @@ async function run() {
     op6_resume_and_fatal_4004: true,
     live_reply_turn1: postedA.content,
     live_reply_turn2_chain_recall: postedB.content,
+    live_reply_busy_ping: postedB2.content,
     thermals_c: okCheck.temps,
   }, null, 2));
 }
